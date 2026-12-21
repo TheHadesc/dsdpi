@@ -12,7 +12,12 @@ use gpui::{
 };
 use smallvec::SmallVec;
 
-use crate::{controller::Controller, engine::Motor};
+use crate::{
+    controller::Controller,
+    engine::Motor,
+    install_update::PreparedUpdate,
+    update::{self, Release},
+};
 
 const LOGO_PNG: &[u8] = include_bytes!("../assets/dsdpi-logo.png");
 const TEXT_HEX: u32 = 0xf2f5fa;
@@ -125,6 +130,8 @@ pub struct Dashboard {
     zapret_tab_focus: FocusHandle,
     primary_focus: FocusHandle,
     startup_focus: FocusHandle,
+    update_focus: FocusHandle,
+    update_status: UpdateStatus,
     tab_slide: Transition,
     power_glow: Transition,
     startup_slide: Transition,
@@ -134,6 +141,14 @@ pub struct Dashboard {
     hovering_action: bool,
     hovering_switch: bool,
     hovering_tab: [bool; 2],
+}
+
+enum UpdateStatus {
+    Checking,
+    Current,
+    Available(Release),
+    Downloading,
+    Failed(String),
 }
 
 impl Dashboard {
@@ -146,6 +161,7 @@ impl Dashboard {
         let zapret_tab_focus = cx.focus_handle().tab_index(2).tab_stop(true);
         let primary_focus = cx.focus_handle().tab_index(3).tab_stop(true);
         let startup_focus = cx.focus_handle().tab_index(4).tab_stop(true);
+        let update_focus = cx.focus_handle().tab_index(5).tab_stop(true);
         let selected = controller.borrow().selected;
         let startup = controller.borrow().startup == Some(selected);
         window.focus(
@@ -157,13 +173,15 @@ impl Dashboard {
             cx,
         );
 
-        Self {
+        let mut dashboard = Self {
             controller,
             logo: logo_image(),
             goodbye_tab_focus,
             zapret_tab_focus,
             primary_focus,
             startup_focus,
+            update_focus,
+            update_status: UpdateStatus::Checking,
             tab_slide: Transition::new(if selected == Motor::Zapret { 1. } else { 0. }),
             power_glow: Transition::new(0.),
             startup_slide: Transition::new(if startup { 1. } else { 0. }),
@@ -173,7 +191,155 @@ impl Dashboard {
             hovering_action: false,
             hovering_switch: false,
             hovering_tab: [false; 2],
+        };
+        dashboard.check_updates(cx);
+        dashboard
+    }
+
+    fn check_updates(&mut self, cx: &mut Context<Self>) {
+        self.update_status = UpdateStatus::Checking;
+        let task = cx
+            .background_executor()
+            .spawn(async { update::check(env!("CARGO_PKG_VERSION")) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |dashboard, cx| {
+                dashboard.update_status = match result {
+                    Ok(Some(release)) => UpdateStatus::Available(release),
+                    Ok(None) => UpdateStatus::Current,
+                    Err(error) => UpdateStatus::Failed(error),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn update_action(&mut self, cx: &mut Context<Self>) {
+        match &self.update_status {
+            UpdateStatus::Available(release) => {
+                let release = release.clone();
+                self.update_status = UpdateStatus::Downloading;
+                let task = cx.background_executor().spawn(async move {
+                    let bytes = update::download(&release)?;
+                    PreparedUpdate::prepare(&bytes).map_err(|error| error.to_string())
+                });
+                cx.spawn(async move |this, cx| {
+                    let result = task.await;
+                    let _ = this.update(cx, |dashboard, cx| {
+                        match result {
+                            Ok(prepared) if dashboard.controller.borrow_mut().stop() => {
+                                crate::window::queue_update(prepared);
+                                cx.quit();
+                            }
+                            Ok(_) => {
+                                dashboard.update_status = UpdateStatus::Failed(
+                                    "Motor durdurulamadı. Güncelleme iptal edildi.".to_owned(),
+                                )
+                            }
+                            Err(error) => dashboard.update_status = UpdateStatus::Failed(error),
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+                cx.notify();
+            }
+            UpdateStatus::Current | UpdateStatus::Failed(_) => self.check_updates(cx),
+            UpdateStatus::Checking | UpdateStatus::Downloading => (),
         }
+    }
+
+    fn render_update(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (label, detail, action) = match &self.update_status {
+            UpdateStatus::Checking => ("Güncelleme kontrol ediliyor…".to_owned(), None, None),
+            UpdateStatus::Current => (
+                format!("DSDPİ {} · Güncel", env!("CARGO_PKG_VERSION")),
+                None,
+                Some("Kontrol et"),
+            ),
+            UpdateStatus::Available(release) => (
+                format!("Yeni sürüm · {}", release.version),
+                Some("Kurulum bağlantıyı durdurur.".to_owned()),
+                Some("İndir ve kur"),
+            ),
+            UpdateStatus::Downloading => (
+                "Güncelleme indiriliyor…".to_owned(),
+                Some("Kurulum dosyası doğrulanıyor.".to_owned()),
+                None,
+            ),
+            UpdateStatus::Failed(error) => (
+                "Güncelleme tamamlanamadı".to_owned(),
+                Some(error.clone()),
+                Some("Tekrar dene"),
+            ),
+        };
+        div()
+            .w_full()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(8.))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(
+                                if matches!(self.update_status, UpdateStatus::Available(_)) {
+                                    MINT_HEX
+                                } else {
+                                    MUTED_HEX
+                                },
+                            ))
+                            .child(label),
+                    )
+                    .when_some(detail, |style, detail| {
+                        style.child(
+                            div()
+                                .text_size(px(11.))
+                                .line_height(px(15.))
+                                .text_color(rgb(MUTED_HEX))
+                                .whitespace_normal()
+                                .child(detail),
+                        )
+                    }),
+            )
+            .when_some(action, |style, action| {
+                style.child(
+                    div()
+                        .id("update-action")
+                        .role(Role::Button)
+                        .aria_label(action)
+                        .track_focus(&self.update_focus)
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(rgba(BORDER))
+                        .px(px(12.))
+                        .py(px(6.))
+                        .bg(gradient(rgba(0x617c9375), rgba(0x2c4257b8)))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(rgba(0x617c93aa)))
+                        .focus_visible(|style| style.border_color(rgb(FOCUS)))
+                        .on_click(cx.listener(|this, _, _, cx| this.update_action(cx)))
+                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                            if is_activate_key(event) {
+                                this.update_action(cx);
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .child(action),
+                )
+            })
     }
 
     fn select_motor(&mut self, motor: Motor, cx: &mut Context<Self>) {
@@ -356,8 +522,10 @@ impl Render for Dashboard {
             )
             .child(
                 div()
+                    .id("dashboard-content")
                     .relative()
                     .size_full()
+                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .px(px(26.))
@@ -546,6 +714,7 @@ impl Render for Dashboard {
                                 div()
                                     .id("primary-action")
                                     .role(Role::Button)
+                                    .aria_label(snapshot.action_label)
                                     .track_focus(&self.primary_focus)
                                     .w_full()
                                     .h(px(52.))
@@ -672,6 +841,7 @@ impl Render for Dashboard {
                                     ),
                             ),
                     )
+                    .child(self.render_update(cx))
                     .child(if let Some(error) = snapshot.error {
                         div()
                             .w_full()

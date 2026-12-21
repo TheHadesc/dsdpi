@@ -40,7 +40,7 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::{controller::Controller, engine::Motor, ui::Dashboard};
+use crate::{controller::Controller, engine::Motor, install_update::PreparedUpdate, ui::Dashboard};
 
 const TITLE: &str = "DSDPİ";
 const CLASS: &str = "dsdpi.MainWindow";
@@ -87,6 +87,11 @@ struct Bridge {
 
 thread_local! {
     static BRIDGE: RefCell<Option<Bridge>> = const { RefCell::new(None) };
+    static PENDING_UPDATE: RefCell<Option<PreparedUpdate>> = const { RefCell::new(None) };
+}
+
+pub fn queue_update(update: PreparedUpdate) {
+    PENDING_UPDATE.with_borrow_mut(|pending| *pending = Some(update));
 }
 
 fn with_bridge<R>(f: impl FnOnce(&mut Bridge) -> R) -> Option<R> {
@@ -813,8 +818,26 @@ pub fn run(startup: bool, motor: Motor) {
 
     cleanup_bridge();
     // Ensure the engine/job handle is released even if the GPUI loop exits unexpectedly.
-    let _ = controller.borrow_mut().stop();
+    let stopped = controller.borrow_mut().stop();
     drop(controller);
+
+    if let Some(update) = PENDING_UPDATE.with_borrow_mut(Option::take) {
+        let result = if stopped {
+            update.launch()
+        } else {
+            Err(std::io::Error::other("DPI motoru durdurulamadı."))
+        };
+        if let Err(error) = result {
+            unsafe {
+                MessageBoxW(
+                    null_mut(),
+                    wide(&format!("Güncelleme kurulumu başlatılamadı. {error}")).as_ptr(),
+                    wide(TITLE).as_ptr(),
+                    MB_OK | MB_ICONERROR,
+                );
+            }
+        }
+    }
 
     if let Some(error) = run_error.borrow_mut().take() {
         unsafe {

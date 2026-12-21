@@ -5,7 +5,11 @@ mod controller;
 #[cfg(windows)]
 mod engine;
 #[cfg(windows)]
+mod install_update;
+#[cfg(windows)]
 mod ui;
+#[cfg(windows)]
+mod update;
 #[cfg(windows)]
 mod window;
 

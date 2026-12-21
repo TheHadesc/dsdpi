@@ -1,13 +1,13 @@
 Unicode true
 Name "DSDPİ"
-OutFile "..\dist\dsdpi-0.3.1-windows-x64-setup.exe"
+OutFile "..\dist\dsdpi-0.3.2-windows-x64-setup.exe"
 InstallDir "$PROGRAMFILES64\dsdpi"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
-VIProductVersion "0.3.1.0"
+VIProductVersion "0.3.2.0"
 VIAddVersionKey /LANG=1055 "ProductName" "DSDPİ"
 VIAddVersionKey /LANG=1055 "FileDescription" "DSDPİ Kurulum Programı"
-VIAddVersionKey /LANG=1055 "FileVersion" "0.3.1"
+VIAddVersionKey /LANG=1055 "FileVersion" "0.3.2"
 VIAddVersionKey /LANG=1055 "LegalCopyright" "DSDPİ"
 
 !ifndef APP_EXE
@@ -17,6 +17,7 @@ VIAddVersionKey /LANG=1055 "LegalCopyright" "DSDPİ"
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "WinVer.nsh"
+!include "FileFunc.nsh"
 
 !define MUI_ICON "dsdpi.ico"
 !define MUI_UNICON "dsdpi.ico"
@@ -43,6 +44,21 @@ Function .onInit
     ${OrIfNot} ${AtLeastWin10}
         MessageBox MB_OK|MB_ICONSTOP "DSDPİ, 64 bit Windows 10 veya Windows 11 gerektirir."
         Abort
+    ${EndIf}
+    ; Updater waits for the old app process to exit and release its executable.
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/UPDATEPID=" $0
+    ${IfNot} ${Errors}
+        System::Call 'kernel32::OpenProcess(i 0x100000, i 0, i r0) p .r1'
+        ${If} $1 != 0
+            System::Call 'kernel32::WaitForSingleObject(p r1, i 15000) i .r2'
+            System::Call 'kernel32::CloseHandle(p r1)'
+            ${If} $2 != 0
+                MessageBox MB_OK|MB_ICONEXCLAMATION "DSDPİ henüz kapanmadı. Güncellemeyi tekrar deneyin."
+                Abort
+            ${EndIf}
+        ${EndIf}
     ${EndIf}
     StrCpy $INSTDIR "$PROGRAMFILES64\dsdpi"
     !insertmacro CheckClosed
@@ -83,7 +99,7 @@ Section "DSDPİ"
     CreateShortcut "$SMPROGRAMS\DSDPİ\DSDPİ.lnk" "$INSTDIR\dsdpi.exe"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayName" "DSDPİ"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayVersion" "0.3.1"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayVersion" "0.3.2"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayIcon" "$INSTDIR\dsdpi.exe"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "NoModify" 1
@@ -100,6 +116,7 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\DSDPİ\DSDPİ.lnk"
     RMDir "$SMPROGRAMS\DSDPİ"
     Delete "$INSTDIR\dsdpi.exe"
+    Delete "$INSTDIR\dsdpi-update.exe"
     Delete "$INSTDIR\engine\goodbyedpi.exe"
     Delete "$INSTDIR\engine\WinDivert.dll"
     Delete /REBOOTOK "$INSTDIR\engine\WinDivert64.sys"
