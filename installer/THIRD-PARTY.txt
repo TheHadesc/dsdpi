@@ -1,12 +1,32 @@
-GoodbyeDPI 0.2.2
-https://github.com/ValdikSS/GoodbyeDPI/releases/tag/0.2.2
-https://github.com/ValdikSS/GoodbyeDPI/tree/0.2.2
+GoodbyeDPI 0.2.3rc3
+https://github.com/ValdikSS/GoodbyeDPI/releases/tag/0.2.3rc3
+https://github.com/ValdikSS/GoodbyeDPI/tree/0.2.3rc3
 
-WinDivert 1.4.3-A (distributed unmodified in the GoodbyeDPI release above)
-https://github.com/basil00/WinDivert/releases/tag/v1.4.3
-https://github.com/basil00/WinDivert/tree/v1.4.3
+Zapret 2 v1.0.9 (MIT)
+https://github.com/bol-van/zapret2/releases/tag/v1.0.9
+https://github.com/bol-van/zapret2/tree/v1.0.9
+
+WinDivert 2.2 (distributed unmodified from the respective upstream archives)
+https://github.com/basil00/WinDivert/releases/tag/v2.2.2
+https://github.com/basil00/WinDivert/tree/v2.2.2
+
+Cygwin 3.4.10 (LGPLv3+ with linking exception, distributed with Zapret)
+https://cygwin.com/licensing.html
+https://github.com/cygwin/cygwin/tree/cygwin-3.4.10
+https://github.com/cygwin/cygwin/archive/refs/tags/cygwin-3.4.10.tar.gz
+LGPLv3 text is included in LICENSE-windivert.txt.
+See LICENSE-cygwin-exception.txt and LICENSE-cygwin-gpl.txt.
+
+OpenResty LuaJIT v2.1-20250826 (MIT, statically linked into winws2)
+https://github.com/openresty/luajit2/tree/v2.1-20250826
 
 License notices from the upstream distribution are installed in this directory.
+
+GPUI 0.3.0 and GPUI Platform Windows 0.3.0 (Apache-2.0)
+https://github.com/zed-industries/gpui
+https://crates.io/crates/gpui/0.3.0
+See RUST-DEPENDENCIES.txt for target-specific dependency license notices and
+RUST-NOTICE-SUPPLEMENT.txt for upstream notices absent from crate archives.
 
 windows-sys 0.61.2 and windows-link 0.2.1 (MIT)
 https://github.com/microsoft/windows-rs

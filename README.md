@@ -1,30 +1,45 @@
 # DSDPİ
 
-DSDPİ, Windows 10 ve 11 x64 için Rust ile yazılmış bir GoodbyeDPI bağlantı yöneticisidir.
+DSDPİ, Windows 10 ve 11 x64 için Rust ile yazılmış bir GoodbyeDPI ve Zapret 2 bağlantı yöneticisidir. Arayüz [GPUI](https://gpui.rs/) 0.3.0 ve Windows'un DirectX 11 grafik altyapısını kullanır.
 
 ## Kurulum ve kullanım
 
-1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.1.0-windows-x64-setup.exe` dosyasını indirip çalıştırın.
+1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.3.1-windows-x64-setup.exe` dosyasını indirip çalıştırın.
 2. Başlat menüsünden **DSDPİ**’yi açın ve WinDivert sürücüsünü yüklemek için gereken Windows yönetici onayını verin.
-3. **Bağlantıyı başlat** düğmesine tıklayın. Uygulama, GoodbyeDPI 0.2.2’nin genel ülke ayarını (`-5`) Türkiye profili olarak kullanır.
-4. Pencereyi kapattığınızda uygulama sistem tepsisinde çalışmaya devam eder. Tepsi simgesine sağ tıklayarak bağlantıyı durdurabilir veya uygulamadan çıkabilirsiniz.
+3. **GoodbyeDPI** veya **Zapret 2** sekmesini seçip **Bağlantıyı başlat** düğmesine tıklayın. GoodbyeDPI 0.2.3rc3, resmi genel ülke profilini (`-9`) kullanır. Zapret 2 v1.0.9, varsayılan HTTP, TLS ve QUIC stratejilerini kullanır. Her internet sağlayıcısında etkinlik değişebilir.
+4. Küçültme düğmesi uygulamayı sistem tepsisine alır ve bağlantıyı etkin bırakır. Pencerenin kapatma düğmesi ve tepsi menüsündeki **Çıkış** bağlantıyı durdurur ve uygulamayı kapatır.
 
-**Windows açılışında başlat** seçeneği varsayılan olarak kapalıdır. Açtığınızda DSDPİ, seçeneği etkinleştiren yönetici hesabı oturum açınca tepside başlar ve Türkiye profilini etkinleştirir. Başlangıç ayarı için Windows Görev Zamanlayıcı kullanılır.
+İki motor aynı anda çalışmaz. Diğer sekmeye geçtiğinizde **Bu motora geç** düğmesi etkin motorun tüm işlemleri sonlanınca seçili motoru başlatır. Durdurma başarısız olursa hata gösterilir ve diğer motor başlatılmaz. Windows oturumu kapandığında da motor işlemleri sonlandırılır.
+
+## Windows ayarları ve bağlantı
+
+DSDPİ, Windows DNS sunucusu, proxy, güvenlik duvarı ve hosts dosyası ayarlarını değiştirmez. Motorlar kendi klasörlerindeki dosyaları kullanır. GoodbyeDPI `-9` profilinde DNS yönlendirme seçenekleri bulunmaz. Zapret 2’nin WinDivert filtreleri yerel ağ ve geri döngü trafiğini hariç tutar.
+
+WinDivert, motor çalışırken ağ paketlerini işler. Motor işlemleri sonlanınca DSDPİ'nin kullandığı paket filtreleri kapanır. Paylaşılan WinDivert sürücüsü Windows'ta yeniden başlatmaya kadar yüklü kalabilir. Uygulama başka WinDivert kullanıcılarının sürücüsünü, hizmetini veya ağ ayarlarını silmez. [WinDivert belgeleri](https://reqrypt.org/windivert-doc.html#uninstalling)
+
+**Windows açılışında başlat** seçeneği varsayılan olarak kapalıdır. Açtığınızda DSDPİ, seçeneği etkinleştiren yönetici hesabı oturum açınca tepside başlar ve o sekmedeki motoru çalıştırır. Başlangıç ayarı için Windows Görev Zamanlayıcı kullanılır.
 
 Kurulum Windows’un **Yüklü uygulamalar** ekranından kaldırılabilir. Güncelleme veya kaldırma öncesinde tepsi menüsünden **Çıkış**’ı seçin.
 
 ## Kurulum paketini derleme
 
-Linux üzerinde Rust 1.85 veya üzeri, LLVM-MinGW (UCRT), NSIS, curl ve unzip gerekir. LLVM-MinGW ve NSIS komutlarını PATH’e ekleyin.
+Windows üzerinde güncel kararlı Rust MSVC x64 araç zinciri, Visual Studio C++ Build Tools, Windows SDK (FXC gölgelendirici derleyicisi dahil), NSIS ve Python 3 gerekir.
+
+```powershell
+rustup target add x86_64-pc-windows-msvc
+.\installer\build.ps1
+```
+
+Linux üzerinden Windows paketi derlemek için güncel kararlı Rust, LLVM-MinGW (UCRT), NSIS, curl, unzip ve Python 3 gerekir. GPUI'nin DirectX 11 gölgelendiricilerini Windows'taki GPUI 0.3.0 derlemesinin `gpui_renderer_d3d11` çıktı klasöründen alın ve `GPUI_SHADERS_DIR` ortam değişkenini bu klasöre yönlendirin. LLVM-MinGW ve NSIS komutlarını PATH’e ekleyin.
 
 ```sh
 rustup target add x86_64-pc-windows-gnullvm
 ./installer/build.sh
 ```
 
-Derleme betiği yayımlanan GoodbyeDPI arşivini indirir, sabit SHA-256 değeriyle doğrular ve motoru, sürücüyü ve lisansları `dist/dsdpi-0.1.0-windows-x64-setup.exe` paketine ekler. `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle ilgili araçların yolu ayarlanabilir.
+Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/dsdpi-0.3.1-windows-x64-setup.exe` paketine ekler. Linux betiğinde `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
 
-Windows üzerinde test ederken bağlantıyı başlatma ve durdurmayı, pencereyi tepsiye kapatıp yeniden açmayı, oturum açılışında başlatmayı ve kaldırmayı kontrol edin. Kurulum ve uygulama bu sürümde imzasızdır.
+Windows üzerinde `cargo test --locked` komutu, ağ trafiğine müdahale etmeden örnek alt işlemlerle motor sahipliği ve kapanışını test eder. Gerçek bağlantı testlerinde başlatma, durdurma, küçültüp tepsiden yeniden açma, pencereyi kapatma, oturum açılışında başlatma ve kaldırma akışlarını kontrol edin. Kurulum ve uygulama bu sürümde imzasızdır.
 
 ## Lisans
 

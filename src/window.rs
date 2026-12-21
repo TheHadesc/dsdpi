@@ -1,292 +1,116 @@
 use std::{
     cell::RefCell,
-    io,
     mem::size_of,
     ptr::{null, null_mut},
-    time::{Duration, Instant},
+    rc::Rc,
+    time::Duration,
 };
+
+use gpui::{
+    App, AppContext as _, AsyncApp, Bounds, QuitMode, TitlebarOptions, WeakEntity, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowOptions, WindowVisibility, px,
+    size,
+};
+use gpui_platform_windows::WindowsPlatform;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::{
-    Foundation::*,
-    Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*},
+    Foundation::{
+        CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, POINT,
+        WPARAM,
+    },
+    Graphics::Dwm::DwmSetWindowAttribute,
     System::{LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
     UI::{
-        Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED},
-        Input::KeyboardAndMouse::SetFocus,
-        Shell::*,
-        WindowsAndMessaging::*,
+        Shell::{
+            NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+            Shell_NotifyIconW,
+        },
+        WindowsAndMessaging::{
+            AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW,
+            DefWindowProcW, DestroyMenu, DestroyWindow, FindWindowW, GetCursorPos,
+            GetSystemMetrics, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, IsIconic, IsWindowVisible,
+            LR_SHARED, LoadIconW, LoadImageW, MB_ICONERROR, MB_OK, MF_SEPARATOR, MF_STRING,
+            MSGFLT_ALLOW, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
+            RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_RESTORE, SW_SHOW,
+            SendMessageW, SetForegroundWindow, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu,
+            UnregisterClassW, WM_APP, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_ENDSESSION,
+            WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETICON, WNDCLASSW,
+            WS_EX_TOOLWINDOW,
+        },
     },
 };
 
-use crate::{
-    engine::{self, Engine},
-    ink::Ink,
-};
+use crate::{controller::Controller, engine::Motor, ui::Dashboard};
 
 const TITLE: &str = "DSDPİ";
 const CLASS: &str = "dsdpi.MainWindow";
 const MUTEX: &str = "Global\\dsdpi.Application";
 const TRAY_EVENT: u32 = WM_APP + 1;
 const SHOW_WINDOW: u32 = WM_APP + 2;
-const PRIMARY: usize = 101;
-const STARTUP: usize = 102;
+const HIDE_WINDOW: u32 = WM_APP + 3;
+const SYNC_TRAY: u32 = WM_APP + 4;
 const EXIT: usize = 103;
 const OPEN: usize = 104;
-const WIDTH: i32 = 526;
-const HEIGHT: i32 = 560;
-const BG: u32 = rgb(9, 9, 9);
-const ENGINE_TIMER: usize = 1;
-const INK_TIMER: usize = 2;
-const CARD: u32 = rgb(22, 29, 42);
-const BORDER: u32 = rgb(42, 56, 75);
-const TEXT: u32 = rgb(241, 245, 249);
-const MUTED: u32 = rgb(164, 178, 197);
-const MINT: u32 = rgb(103, 232, 190);
-const RED: u32 = rgb(251, 152, 158);
+const TRAY_TOGGLE: usize = 107;
+const WIDTH: f32 = 540.0;
+const HEIGHT: f32 = 720.0;
+const POLL_INTERVAL: Duration = Duration::from_millis(300);
 
-struct State {
-    engine: Option<Engine>,
-    started: Option<Instant>,
-    startup: bool,
-    error: Option<String>,
-    primary: HWND,
-    startup_button: HWND,
-    icon: HICON,
-    dpi: u32,
+struct SingleInstanceMutex(HANDLE);
+
+impl Drop for SingleInstanceMutex {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+struct Bridge {
+    controller: Rc<RefCell<Controller>>,
+    host_hwnd: HWND,
+    gpui_hwnd: HWND,
+    window_handle: Option<WindowHandle<Dashboard>>,
+    dashboard: Option<WeakEntity<Dashboard>>,
+    async_app: Option<AsyncApp>,
+    window_icon: HICON,
+    tray_icon: HICON,
     tray: bool,
+    shown_once: bool,
+    pending_show: bool,
     taskbar_created: u32,
-    ink: Ink,
+    last_tip: String,
+    class_registered: bool,
 }
 
-thread_local! { static STATE: RefCell<Option<State>> = const { RefCell::new(None) }; }
-
-fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
-    STATE.with_borrow_mut(|state| f(state.as_mut().expect("window state")))
+thread_local! {
+    static BRIDGE: RefCell<Option<Bridge>> = const { RefCell::new(None) };
 }
 
-impl State {
-    fn start(&mut self) {
-        self.error = None;
-        match Engine::start() {
-            Ok(engine) => {
-                self.engine = Some(engine);
-                self.started = Some(Instant::now());
-            }
-            Err(error) => self.error = Some(format!("GoodbyeDPI başlatılamadı. {error}")),
-        }
-    }
-
-    fn toggle(&mut self) {
-        if self.engine.take().is_some() {
-            self.started = None;
-            self.error = None;
-        } else {
-            self.start();
-        }
-    }
-
-    fn poll(&mut self) -> bool {
-        if let Some(engine) = self.engine.as_mut() {
-            match engine.running() {
-                Ok(true) => {
-                    if self
-                        .started
-                        .is_some_and(|time| time.elapsed() >= Duration::from_millis(900))
-                    {
-                        self.started = None;
-                        return true;
-                    }
-                }
-                result => {
-                    self.engine = None;
-                    self.started = None;
-                    self.error = Some(match result {
-                        Err(error) => format!("Motor durumu okunamadı. {error}"),
-                        _ => "GoodbyeDPI kapandı. Sürücü veya güvenlik yazılımı ayarlarını kontrol edin.".into(),
-                    });
-                    return true;
-                }
-            }
-        }
-        false
-    }
+fn with_bridge<R>(f: impl FnOnce(&mut Bridge) -> R) -> Option<R> {
+    BRIDGE.with_borrow_mut(|slot| slot.as_mut().map(f))
 }
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-const fn rgb(red: u32, green: u32, blue: u32) -> u32 {
-    red | green << 8 | blue << 16
-}
-
-fn scale(value: i32, dpi: u32) -> i32 {
-    (value * dpi as i32 + 48) / 96
-}
-
-pub fn run(startup: bool) {
-    unsafe {
-        let mutex = CreateMutexW(null(), 0, wide(MUTEX).as_ptr());
-        let status = GetLastError();
-        if mutex.is_null() || status == ERROR_ALREADY_EXISTS {
-            let existing = FindWindowW(wide(CLASS).as_ptr(), null());
-            if !startup && !existing.is_null() {
-                PostMessageW(existing, SHOW_WINDOW, 0, 0);
-            }
-            if !mutex.is_null() {
-                CloseHandle(mutex);
-            }
-            return;
-        }
-        if let Err(error) = run_window(startup) {
-            MessageBoxW(
-                null_mut(),
-                wide(&format!("DSDPİ açılamadı. {error}")).as_ptr(),
-                wide(TITLE).as_ptr(),
-                MB_OK | MB_ICONERROR,
-            );
-        }
-        CloseHandle(mutex);
+fn write_tip(dest: &mut [u16], text: &str) {
+    let encoded: Vec<u16> = text.encode_utf16().collect();
+    let len = encoded.len().min(dest.len().saturating_sub(1));
+    dest[..len].copy_from_slice(&encoded[..len]);
+    if len < dest.len() {
+        dest[len] = 0;
     }
 }
 
-unsafe fn run_window(startup: bool) -> io::Result<()> {
-    unsafe {
-        let instance = GetModuleHandleW(null());
-        let icon = LoadIconW(instance, 1 as _);
-        let screen_dc = GetDC(null_mut());
-        let dpi = if screen_dc.is_null() {
-            96
-        } else {
-            let dpi = GetDeviceCaps(screen_dc, LOGPIXELSX as i32).max(1) as u32;
-            ReleaseDC(null_mut(), screen_dc);
-            dpi
-        };
-        let class_name = wide(CLASS);
-        let class = WNDCLASSW {
-            lpfnWndProc: Some(window_proc),
-            hInstance: instance,
-            hIcon: icon,
-            hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            lpszClassName: class_name.as_ptr(),
-            ..Default::default()
-        };
-        if RegisterClassW(&class) == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        STATE.with_borrow_mut(|state| {
-            *state = Some(State {
-                engine: None,
-                started: None,
-                startup: engine::startup_enabled(),
-                error: None,
-                primary: null_mut(),
-                startup_button: null_mut(),
-                icon,
-                dpi,
-                tray: false,
-                taskbar_created: RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()),
-                ink: Ink::new(),
-            })
-        });
-        let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-        let mut bounds = RECT {
-            left: 0,
-            top: 0,
-            right: scale(WIDTH, dpi),
-            bottom: scale(HEIGHT, dpi),
-        };
-        AdjustWindowRectEx(&mut bounds, style, 0, 0);
-        let window = CreateWindowExW(
-            0,
-            class_name.as_ptr(),
-            wide(TITLE).as_ptr(),
-            style,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            bounds.right - bounds.left,
-            bounds.bottom - bounds.top,
-            null_mut(),
-            null_mut(),
-            instance,
-            null(),
-        );
-        if window.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let dark = 1i32;
-        DwmSetWindowAttribute(
-            window,
-            20,
-            (&dark as *const i32).cast(),
-            size_of::<i32>() as u32,
-        );
-        let primary = button(
-            window,
-            PRIMARY,
-            "Bağlantıyı başlat",
-            [44, 290, 438, 49],
-            dpi,
-        );
-        let startup_button = button(
-            window,
-            STARTUP,
-            "Windows açılışında başlat",
-            [382, 394, 100, 33],
-            dpi,
-        );
-        if primary.is_null() || startup_button.is_null() {
-            let error = io::Error::last_os_error();
-            DestroyWindow(window);
-            return Err(error);
-        }
-        let tray = add_tray(window, icon);
-        with_state(|state| {
-            state.primary = primary;
-            state.startup_button = startup_button;
-            state.tray = tray;
-            if startup {
-                state.start();
-            }
-        });
-        refresh(window);
-        if !startup || !tray {
-            ShowWindow(window, SW_SHOW);
-            SetFocus(primary);
-        }
-        SetTimer(window, ENGINE_TIMER, 300, None);
-        let mut message = MSG::default();
-        loop {
-            match GetMessageW(&mut message, null_mut(), 0, 0) {
-                -1 => return Err(io::Error::last_os_error()),
-                0 => break,
-                _ if IsDialogMessageW(window, &message) != 0 => (),
-                _ => {
-                    TranslateMessage(&message);
-                    DispatchMessageW(&message);
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-unsafe fn button(window: HWND, id: usize, text: &str, area: [i32; 4], dpi: u32) -> HWND {
-    let [x, y, w, h] = area.map(|value| scale(value, dpi));
-    unsafe {
-        CreateWindowExW(
-            0,
-            wide("BUTTON").as_ptr(),
-            wide(text).as_ptr(),
-            WS_VISIBLE | WS_CHILD | WS_TABSTOP | BS_OWNERDRAW as u32,
-            x,
-            y,
-            w,
-            h,
-            window,
-            id as _,
-            GetModuleHandleW(null()),
-            null(),
-        )
+fn raw_hwnd(window: &Window) -> Option<HWND> {
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(win32) => Some(win32.hwnd.get() as HWND),
+        _ => None,
     }
 }
 
@@ -304,179 +128,412 @@ fn add_tray(window: HWND, icon: HICON) -> bool {
     data.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
     data.hIcon = icon;
     data.uCallbackMessage = TRAY_EVENT;
-    let title = wide(TITLE);
-    data.szTip[..title.len()].copy_from_slice(&title);
+    write_tip(&mut data.szTip, TITLE);
     unsafe { Shell_NotifyIconW(NIM_ADD, &data) != 0 }
 }
 
-fn connection_label(state: &State) -> &'static str {
-    if state.engine.is_some() {
-        "Bağlantıyı durdur"
-    } else {
-        "Bağlantıyı başlat"
+fn set_tray_tip(window: HWND, tip: &str) -> bool {
+    let mut data = tray_data(window);
+    data.uFlags = NIF_TIP;
+    write_tip(&mut data.szTip, tip);
+    unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) != 0 }
+}
+
+fn delete_tray(window: HWND) {
+    if !window.is_null() {
+        unsafe {
+            Shell_NotifyIconW(NIM_DELETE, &tray_data(window));
+        }
     }
 }
 
-fn refresh(window: HWND) {
-    let (primary, startup, label, enabled, tray, tip) = with_state(|state| {
+fn tray_tip(controller: &Controller) -> String {
+    if controller.error.is_some() {
+        "DSDPİ · Dikkat gerekiyor".to_owned()
+    } else if controller.started.is_some() {
+        "DSDPİ · Başlatılıyor".to_owned()
+    } else if let Some(motor) = controller.active() {
+        format!("DSDPİ · {} etkin", motor.name())
+    } else {
+        "DSDPİ · Bağlantı kapalı".to_owned()
+    }
+}
+
+fn post_sync_tray(force: bool) {
+    let host_hwnd = with_bridge(|bridge| bridge.host_hwnd).unwrap_or(null_mut());
+    if !host_hwnd.is_null() {
+        unsafe {
+            PostMessageW(host_hwnd, SYNC_TRAY, usize::from(force), 0);
+        }
+    }
+}
+
+fn post_show_window() {
+    let host_hwnd = with_bridge(|bridge| bridge.host_hwnd).unwrap_or(null_mut());
+    if !host_hwnd.is_null() {
+        unsafe {
+            PostMessageW(host_hwnd, SHOW_WINDOW, 0, 0);
+        }
+    }
+}
+
+fn notify_dashboard() {
+    let info = with_bridge(|bridge| (bridge.async_app.clone(), bridge.dashboard.clone()));
+    let Some((Some(async_app), Some(dashboard))) = info else {
+        return;
+    };
+    async_app
+        .spawn(async move |cx| {
+            if let Some(dashboard) = dashboard.upgrade() {
+                cx.update(|cx| {
+                    dashboard.update(cx, |_, cx| cx.notify());
+                });
+            }
+        })
+        .detach();
+}
+
+fn show_gpui_window() {
+    let info = with_bridge(|bridge| {
+        if bridge.gpui_hwnd.is_null() {
+            bridge.pending_show = true;
+            return None;
+        }
+        let first_show = !bridge.shown_once;
+        bridge.shown_once = true;
+        Some((
+            bridge.gpui_hwnd,
+            bridge.window_handle,
+            bridge.async_app.clone(),
+            first_show,
+        ))
+    })
+    .flatten();
+    let Some((gpui_hwnd, window_handle, async_app, first_show)) = info else {
+        return;
+    };
+
+    if first_show {
+        if let (Some(async_app), Some(window_handle)) = (async_app, window_handle) {
+            async_app
+                .spawn(async move |cx| {
+                    let _ = window_handle.update(cx, |_, window, _| {
+                        window.activate_window();
+                    });
+                    // Ensure the previously hidden startup window is visible on first restore.
+                    unsafe {
+                        ShowWindow(gpui_hwnd, SW_RESTORE);
+                        SetForegroundWindow(gpui_hwnd);
+                    }
+                })
+                .detach();
+        } else {
+            unsafe {
+                ShowWindow(gpui_hwnd, SW_SHOW);
+                SetForegroundWindow(gpui_hwnd);
+            }
+        }
+        return;
+    }
+
+    unsafe {
+        if IsIconic(gpui_hwnd) != 0 || IsWindowVisible(gpui_hwnd) == 0 {
+            ShowWindow(gpui_hwnd, SW_RESTORE);
+        } else {
+            ShowWindow(gpui_hwnd, SW_SHOW);
+        }
+        SetForegroundWindow(gpui_hwnd);
+    }
+    if let (Some(async_app), Some(window_handle)) = (async_app, window_handle) {
+        async_app
+            .spawn(async move |cx| {
+                let _ = window_handle.update(cx, |_, window, _| {
+                    window.refresh();
+                });
+            })
+            .detach();
+    }
+}
+
+fn handle_hide_window() {
+    let (tray, gpui_hwnd) =
+        with_bridge(|bridge| (bridge.tray, bridge.gpui_hwnd)).unwrap_or((false, null_mut()));
+    if tray
+        && !gpui_hwnd.is_null()
+        && unsafe { IsIconic(gpui_hwnd) != 0 && IsWindowVisible(gpui_hwnd) != 0 }
+    {
+        unsafe {
+            ShowWindow(gpui_hwnd, SW_HIDE);
+        }
+    }
+}
+
+fn sync_tray_tip(host_hwnd: HWND, force: bool) {
+    let info = with_bridge(|bridge| {
+        let tip = tray_tip(&bridge.controller.borrow());
         (
-            state.primary,
-            state.startup_button,
-            connection_label(state),
-            state.startup,
-            state.tray,
-            if state.error.is_some() {
-                "DSDPİ · Dikkat gerekiyor"
-            } else if state.started.is_some() {
-                "DSDPİ · Başlatılıyor"
-            } else if state.engine.is_some() {
-                "DSDPİ · Türkiye profili etkin"
-            } else {
-                "DSDPİ · Bağlantı kapalı"
-            },
+            bridge.tray,
+            bridge.tray_icon,
+            bridge.gpui_hwnd,
+            tip,
+            bridge.last_tip.clone(),
         )
     });
-    unsafe {
-        if tray {
-            let mut data = tray_data(window);
-            let tip = wide(tip);
-            data.uFlags = NIF_TIP;
-            data.szTip[..tip.len()].copy_from_slice(&tip);
-            Shell_NotifyIconW(NIM_MODIFY, &data);
+    let Some((tray, icon, gpui_hwnd, tip, last_tip)) = info else {
+        return;
+    };
+    if !tray {
+        return;
+    }
+    if !force && tip == last_tip {
+        return;
+    }
+
+    if set_tray_tip(host_hwnd, &tip) {
+        let _ = with_bridge(|bridge| bridge.last_tip = tip);
+        return;
+    }
+
+    let restored = add_tray(host_hwnd, icon);
+    let _ = with_bridge(|bridge| {
+        bridge.tray = restored;
+        if !restored {
+            bridge.last_tip.clear();
         }
-        SetWindowTextW(primary, wide(label).as_ptr());
-        let startup_label = if enabled {
-            "Windows açılışında başlat: Açık"
-        } else {
-            "Windows açılışında başlat: Kapalı"
-        };
-        SetWindowTextW(startup, wide(startup_label).as_ptr());
-        RedrawWindow(window, null(), null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+    });
+    if restored {
+        if set_tray_tip(host_hwnd, &tip) {
+            let _ = with_bridge(|bridge| bridge.last_tip = tip);
+        }
+    } else if !gpui_hwnd.is_null()
+        && unsafe { IsWindowVisible(gpui_hwnd) == 0 || IsIconic(gpui_hwnd) != 0 }
+    {
+        show_gpui_window();
     }
 }
 
-fn show(window: HWND) {
-    unsafe {
-        ShowWindow(window, SW_RESTORE);
-        SetForegroundWindow(window);
-        SetFocus(with_state(|state| state.primary));
+fn handle_taskbar_created(host_hwnd: HWND) {
+    let Some(icon) = with_bridge(|bridge| bridge.tray_icon) else {
+        return;
+    };
+    let restored = add_tray(host_hwnd, icon);
+    let _ = with_bridge(|bridge| {
+        bridge.tray = restored;
+        bridge.last_tip.clear();
+    });
+    if restored {
+        sync_tray_tip(host_hwnd, true);
+    } else {
+        show_gpui_window();
     }
 }
 
-fn tray_menu(window: HWND) {
+fn tray_menu(host_hwnd: HWND) {
+    let label = with_bridge(|bridge| {
+        let ctrl = bridge.controller.borrow();
+        match ctrl.active() {
+            Some(motor) => format!("{} bağlantısını durdur", motor.name()),
+            None => format!("{} bağlantısını başlat", ctrl.selected.name()),
+        }
+    });
+    let Some(label) = label else {
+        return;
+    };
     unsafe {
         let menu = CreatePopupMenu();
         if menu.is_null() {
             return;
         }
-        let label = with_state(|state| connection_label(state));
         AppendMenuW(menu, MF_STRING, OPEN, wide("DSDPİ’yi aç").as_ptr());
-        AppendMenuW(menu, MF_STRING, PRIMARY, wide(label).as_ptr());
+        AppendMenuW(menu, MF_STRING, TRAY_TOGGLE, wide(&label).as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, EXIT, wide("Çıkış").as_ptr());
         let mut cursor = POINT::default();
         GetCursorPos(&mut cursor);
-        SetForegroundWindow(window);
-        TrackPopupMenu(menu, TPM_RIGHTBUTTON, cursor.x, cursor.y, 0, window, null());
-        PostMessageW(window, WM_NULL, 0, 0);
+        SetForegroundWindow(host_hwnd);
+        TrackPopupMenu(
+            menu,
+            TPM_RIGHTBUTTON,
+            cursor.x,
+            cursor.y,
+            0,
+            host_hwnd,
+            null(),
+        );
+        PostMessageW(host_hwnd, WM_NULL, 0, 0);
         DestroyMenu(menu);
     }
 }
 
-unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+fn handle_tray_toggle(host_hwnd: HWND) {
+    let Some(controller) = with_bridge(|bridge| bridge.controller.clone()) else {
+        return;
+    };
+    let stopped = {
+        let mut ctrl = controller.borrow_mut();
+        if ctrl.active().is_some() {
+            ctrl.stop()
+        } else {
+            ctrl.start();
+            true
+        }
+    };
+    if !stopped {
+        show_gpui_window();
+    }
+    notify_dashboard();
+    sync_tray_tip(host_hwnd, true);
+}
+
+fn handle_tray_exit(host_hwnd: HWND) {
+    let info = with_bridge(|bridge| (bridge.controller.clone(), bridge.async_app.clone()));
+    let Some((controller, async_app)) = info else {
+        return;
+    };
+    let stopped = controller.borrow_mut().stop();
+    if stopped {
+        delete_tray(host_hwnd);
+        let _ = with_bridge(|bridge| {
+            bridge.tray = false;
+            bridge.last_tip.clear();
+        });
+        if let Some(async_app) = async_app {
+            async_app
+                .spawn(async move |cx| {
+                    cx.update(|cx| cx.quit());
+                })
+                .detach();
+        } else {
+            unsafe {
+                PostQuitMessage(0);
+            }
+        }
+    } else {
+        show_gpui_window();
+        notify_dashboard();
+        sync_tray_tip(host_hwnd, true);
+    }
+}
+
+fn handle_session_end(host_hwnd: HWND) {
+    delete_tray(host_hwnd);
+    cleanup_bridge();
+    unsafe {
+        PostQuitMessage(0);
+    }
+}
+
+fn cleanup_bridge() {
+    let Some(bridge) = BRIDGE.with_borrow_mut(|slot| slot.take()) else {
+        return;
+    };
+    delete_tray(bridge.host_hwnd);
+    let _ = bridge.controller.borrow_mut().stop();
+    if !bridge.host_hwnd.is_null() {
+        unsafe {
+            DestroyWindow(bridge.host_hwnd);
+        }
+    }
+    if bridge.class_registered {
+        unsafe {
+            let instance = GetModuleHandleW(null());
+            UnregisterClassW(wide(CLASS).as_ptr(), instance);
+        }
+    }
+}
+
+fn create_host_window() -> std::io::Result<(HWND, HICON, HICON, u32)> {
+    unsafe {
+        let instance = GetModuleHandleW(null());
+        let window_icon = LoadIconW(instance, 1 as _);
+        let tray_icon = LoadImageW(
+            instance,
+            1 as _,
+            IMAGE_ICON,
+            GetSystemMetrics(SM_CXSMICON),
+            GetSystemMetrics(SM_CYSMICON),
+            LR_SHARED,
+        ) as HICON;
+        let tray_icon = if tray_icon.is_null() {
+            window_icon
+        } else {
+            tray_icon
+        };
+        let class_name = wide(CLASS);
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(host_window_proc),
+            hInstance: instance,
+            hIcon: window_icon,
+            lpszClassName: class_name.as_ptr(),
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // Hidden top-level window so FindWindowW, TaskbarCreated, and WM_ENDSESSION reach it.
+        let host_hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            class_name.as_ptr(),
+            wide(TITLE).as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            null_mut(),
+            null_mut(),
+            instance,
+            null(),
+        );
+        if host_hwnd.is_null() {
+            let error = std::io::Error::last_os_error();
+            UnregisterClassW(class_name.as_ptr(), instance);
+            return Err(error);
+        }
+        let taskbar_created = RegisterWindowMessageW(wide("TaskbarCreated").as_ptr());
+        if taskbar_created != 0 {
+            ChangeWindowMessageFilterEx(host_hwnd, taskbar_created, MSGFLT_ALLOW, null_mut());
+        }
+        ChangeWindowMessageFilterEx(host_hwnd, SHOW_WINDOW, MSGFLT_ALLOW, null_mut());
+        Ok((host_hwnd, window_icon, tray_icon, taskbar_created))
+    }
+}
+
+unsafe extern "system" fn host_window_proc(
+    window: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+) -> LRESULT {
     unsafe {
         match message {
             WM_COMMAND => match w & 0xffff {
-                PRIMARY => {
-                    with_state(State::toggle);
-                    refresh(window);
-                }
-                STARTUP => {
-                    with_state(|state| match engine::set_startup(!state.startup) {
-                        Ok(()) => {
-                            state.startup = !state.startup;
-                            state.error = None;
-                        }
-                        Err(error) => state.error = Some(error.to_string()),
-                    });
-                    refresh(window);
-                }
-                OPEN => show(window),
-                EXIT => {
-                    DestroyWindow(window);
-                }
+                OPEN => show_gpui_window(),
+                TRAY_TOGGLE => handle_tray_toggle(window),
+                EXIT => handle_tray_exit(window),
                 _ => (),
             },
-            SHOW_WINDOW => show(window),
+            SHOW_WINDOW => show_gpui_window(),
+            HIDE_WINDOW => handle_hide_window(),
+            SYNC_TRAY => sync_tray_tip(window, w != 0),
             TRAY_EVENT => match l as u32 {
-                WM_LBUTTONUP => show(window),
+                WM_LBUTTONUP => show_gpui_window(),
                 WM_RBUTTONUP | WM_CONTEXTMENU => tray_menu(window),
                 _ => (),
             },
-            WM_CLOSE => {
-                if with_state(|state| state.tray) {
-                    ShowWindow(window, SW_HIDE);
-                } else {
-                    DestroyWindow(window);
+            WM_QUERYENDSESSION => return 1,
+            WM_ENDSESSION => {
+                if w != 0 {
+                    handle_session_end(window);
                 }
             }
             WM_DESTROY => {
-                Shell_NotifyIconW(NIM_DELETE, &tray_data(window));
-                with_state(|state| {
-                    state.engine = None;
-                });
-                PostQuitMessage(0);
-            }
-            WM_SHOWWINDOW | WM_SIZE | WM_SETTINGCHANGE => {
-                let visible = if message == WM_SHOWWINDOW {
-                    w != 0
-                } else {
-                    IsWindowVisible(window) != 0
-                };
-                let minimized = if message == WM_SIZE {
-                    w as u32 == SIZE_MINIMIZED
-                } else {
-                    IsIconic(window) != 0
-                };
-                update_ink_timer(window, visible && !minimized);
-                return DefWindowProcW(window, message, w, l);
-            }
-            WM_TIMER if w == INK_TIMER => {
-                if IsWindowVisible(window) != 0 && IsIconic(window) == 0 {
-                    with_state(|state| state.ink.advance());
-                    InvalidateRect(window, null(), 0);
-                }
-            }
-            WM_TIMER if w == ENGINE_TIMER => {
-                if with_state(State::poll) {
-                    refresh(window);
-                }
-            }
-            WM_ERASEBKGND => return 1,
-            WM_PAINT => {
-                let mut paint = PAINTSTRUCT::default();
-                let dc = BeginPaint(window, &mut paint);
-                if !dc.is_null() {
-                    with_state(|state| draw(window, dc, state));
-                }
-                EndPaint(window, &paint);
-            }
-            WM_DRAWITEM if w == PRIMARY || w == STARTUP => {
-                let item = &*(l as *const DRAWITEMSTRUCT);
-                with_state(|state| draw_button(item, state));
-                return 1;
+                delete_tray(window);
             }
             other => {
-                let taskbar = with_state(|state| state.taskbar_created);
-                if other == taskbar {
-                    let icon = with_state(|state| state.icon);
-                    let tray = add_tray(window, icon);
-                    with_state(|state| state.tray = tray);
-                    if tray {
-                        refresh(window);
-                    } else {
-                        show(window);
-                    }
+                let taskbar = with_bridge(|bridge| bridge.taskbar_created).unwrap_or(0);
+                if taskbar != 0 && other == taskbar {
+                    handle_taskbar_created(window);
                 } else {
                     return DefWindowProcW(window, message, w, l);
                 }
@@ -486,304 +543,287 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, w: WPARAM, l: 
     }
 }
 
-fn update_ink_timer(window: HWND, animate: bool) {
-    unsafe {
-        let mut system_animations = 0i32;
-        if animate
-            && SystemParametersInfoW(
-                SPI_GETCLIENTAREAANIMATION,
-                0,
-                (&mut system_animations as *mut i32).cast(),
-                0,
-            ) != 0
-            && system_animations != 0
-        {
-            SetTimer(window, INK_TIMER, 40, None);
-        } else {
-            KillTimer(window, INK_TIMER);
-        }
-    }
-}
-
-struct Canvas {
-    dc: HDC,
-    dpi: u32,
-}
-
-impl Canvas {
-    fn rect(&self, [x, y, w, h]: [i32; 4]) -> RECT {
-        let s = |value| scale(value, self.dpi);
-        RECT {
-            left: s(x),
-            top: s(y),
-            right: s(x + w),
-            bottom: s(y + h),
-        }
-    }
-
-    fn fill(&self, rectangle: RECT, color: u32) {
+pub fn run(startup: bool, motor: Motor) {
+    let mutex = unsafe { CreateMutexW(null(), 0, wide(MUTEX).as_ptr()) };
+    let status = unsafe { GetLastError() };
+    if mutex.is_null() || status == ERROR_ALREADY_EXISTS {
         unsafe {
-            let brush = CreateSolidBrush(color);
-            FillRect(self.dc, &rectangle, brush);
-            DeleteObject(brush);
+            let existing = FindWindowW(wide(CLASS).as_ptr(), null());
+            if !startup && !existing.is_null() {
+                PostMessageW(existing, SHOW_WINDOW, 0, 0);
+            }
+            if !mutex.is_null() {
+                CloseHandle(mutex);
+            }
         }
+        return;
     }
+    let _mutex = SingleInstanceMutex(mutex);
 
-    fn rounded(&self, area: [i32; 4], radius: i32, fill: u32, border: u32) {
-        let rectangle = self.rect(area);
-        unsafe { self.rounded_pixels(rectangle, radius, fill, border) };
-    }
+    let controller = Rc::new(RefCell::new(Controller::new(motor)));
+    let run_error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
-    unsafe fn rounded_pixels(&self, bounds: RECT, radius: i32, fill: u32, border: u32) {
-        unsafe {
-            let brush = CreateSolidBrush(fill);
-            let pen = CreatePen(PS_SOLID, 1, border);
-            let previous_brush = SelectObject(self.dc, brush);
-            let previous_pen = SelectObject(self.dc, pen);
-            let diameter = scale(radius * 2, self.dpi);
-            RoundRect(
-                self.dc,
-                bounds.left,
-                bounds.top,
-                bounds.right,
-                bounds.bottom,
-                diameter,
-                diameter,
-            );
-            SelectObject(self.dc, previous_pen);
-            SelectObject(self.dc, previous_brush);
-            DeleteObject(pen);
-            DeleteObject(brush);
-        }
-    }
+    let controller_for_app = controller.clone();
+    let run_error_for_app = run_error.clone();
 
-    fn text(&self, area: [i32; 4], content: &str, size: i32, weight: i32, color: u32, flags: u32) {
-        self.text_pixels(self.rect(area), content, size, weight, color, flags);
-    }
-
-    fn text_pixels(
-        &self,
-        mut bounds: RECT,
-        content: &str,
-        size: i32,
-        weight: i32,
-        color: u32,
-        flags: u32,
-    ) {
-        let content = wide(content);
-        unsafe {
-            let font = CreateFontW(
-                -scale(size, self.dpi),
-                0,
-                0,
-                0,
-                weight,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET as u32,
-                OUT_DEFAULT_PRECIS as u32,
-                CLIP_DEFAULT_PRECIS as u32,
-                CLEARTYPE_QUALITY as u32,
-                DEFAULT_PITCH as u32,
-                wide("Segoe UI").as_ptr(),
-            );
-            let previous = SelectObject(self.dc, font);
-            SetBkMode(self.dc, TRANSPARENT as i32);
-            SetTextColor(self.dc, color);
-            DrawTextW(
-                self.dc,
-                content.as_ptr(),
-                content.len() as i32 - 1,
-                &mut bounds,
-                flags | DT_NOPREFIX,
-            );
-            SelectObject(self.dc, previous);
-            DeleteObject(font);
-        }
-    }
-}
-
-fn draw(window: HWND, dc: HDC, state: &State) {
-    unsafe {
-        let mut bounds = RECT::default();
-        GetClientRect(window, &mut bounds);
-        let buffer = CreateCompatibleDC(dc);
-        if buffer.is_null() {
+    let platform = match WindowsPlatform::new(false) {
+        Ok(platform) => platform,
+        Err(error) => {
+            unsafe {
+                MessageBoxW(
+                    null_mut(),
+                    wide(&format!("GPUI Windows arayüzü açılamadı. {error}")).as_ptr(),
+                    wide(TITLE).as_ptr(),
+                    MB_OK | MB_ICONERROR,
+                );
+            }
             return;
         }
-        let bitmap = CreateCompatibleBitmap(dc, bounds.right, bounds.bottom);
-        if bitmap.is_null() {
-            DeleteDC(buffer);
-            return;
+    };
+    gpui::Application::with_platform(Rc::new(platform))
+        .with_quit_mode(QuitMode::Explicit)
+        .run(move |cx: &mut App| {
+            let (host_hwnd, window_icon, tray_icon, taskbar_created) = match create_host_window() {
+                Ok(host) => host,
+                Err(error) => {
+                    *run_error_for_app.borrow_mut() = Some(error.to_string());
+                    cx.quit();
+                    return;
+                }
+            };
+
+            let tray = add_tray(host_hwnd, tray_icon);
+
+            let show_initially = !startup || !tray;
+            BRIDGE.with_borrow_mut(|slot| {
+                *slot = Some(Bridge {
+                    controller: controller_for_app.clone(),
+                    host_hwnd,
+                    gpui_hwnd: null_mut(),
+                    window_handle: None,
+                    dashboard: None,
+                    async_app: Some(cx.to_async()),
+                    window_icon,
+                    tray_icon,
+                    tray,
+                    shown_once: show_initially,
+                    pending_show: false,
+                    taskbar_created,
+                    last_tip: String::new(),
+                    class_registered: true,
+                });
+            });
+
+            cx.on_window_closed(|cx, _window_id| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+
+            cx.on_app_quit(|_cx| {
+                cleanup_bridge();
+                async {}
+            })
+            .detach();
+
+            let bounds = Bounds::centered(None, size(px(WIDTH), px(HEIGHT)), cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(TitlebarOptions {
+                    title: Some(TITLE.into()),
+                    appears_transparent: false,
+                    traffic_light_position: None,
+                }),
+                focus: show_initially,
+                show: show_initially,
+                is_resizable: false,
+                is_minimizable: true,
+                window_background: WindowBackgroundAppearance::Opaque,
+                ..Default::default()
+            };
+
+            let controller_for_window = controller_for_app.clone();
+            let open_task = cx.open_window(options, move |window, cx| {
+                let gpui_hwnd = raw_hwnd(window).unwrap_or(null_mut());
+                let dashboard =
+                    cx.new(|cx| Dashboard::new(controller_for_window.clone(), window, cx));
+                let weak_dashboard = dashboard.downgrade();
+
+                let _ = with_bridge(|bridge| {
+                    bridge.gpui_hwnd = gpui_hwnd;
+                    bridge.dashboard = Some(weak_dashboard.clone());
+                });
+
+                cx.observe(&dashboard, move |_, _| {
+                    post_sync_tray(false);
+                })
+                .detach();
+
+                let controller_for_close = controller_for_window.clone();
+                let dashboard_for_close = weak_dashboard.clone();
+                window.on_window_should_close(cx, move |_window, cx| {
+                    let stopped = controller_for_close.borrow_mut().stop();
+                    if stopped {
+                        post_sync_tray(true);
+                        true
+                    } else {
+                        if let Some(dashboard) = dashboard_for_close.upgrade() {
+                            dashboard.update(cx, |_, cx| cx.notify());
+                        }
+                        post_show_window();
+                        post_sync_tray(true);
+                        false
+                    }
+                });
+
+                window
+                    .observe_window_visibility(move |visibility, _window, _cx| {
+                        if visibility == WindowVisibility::Hidden {
+                            let (host_hwnd, gpui_hwnd, tray) = with_bridge(|bridge| {
+                                (bridge.host_hwnd, bridge.gpui_hwnd, bridge.tray)
+                            })
+                            .unwrap_or((null_mut(), null_mut(), false));
+                            if tray
+                                && !host_hwnd.is_null()
+                                && !gpui_hwnd.is_null()
+                                && unsafe {
+                                    IsIconic(gpui_hwnd) != 0 && IsWindowVisible(gpui_hwnd) != 0
+                                }
+                            {
+                                unsafe {
+                                    PostMessageW(host_hwnd, HIDE_WINDOW, 0, 0);
+                                }
+                            }
+                        }
+                    })
+                    .detach();
+
+                dashboard
+            });
+
+            let run_error_for_open = run_error_for_app.clone();
+            let controller_for_open = controller_for_app.clone();
+            cx.spawn(async move |cx| {
+                match open_task.await {
+                    Ok(window_handle) => {
+                        let setup = with_bridge(|bridge| {
+                            bridge.window_handle = Some(window_handle);
+                            let pending_show = bridge.pending_show;
+                            bridge.pending_show = false;
+                            (
+                                bridge.gpui_hwnd,
+                                bridge.window_icon,
+                                bridge.tray_icon,
+                                pending_show,
+                            )
+                        });
+                        if let Some((gpui_hwnd, window_icon, tray_icon, pending_show)) = setup {
+                            if gpui_hwnd.is_null() {
+                                *run_error_for_open.borrow_mut() =
+                                    Some("Windows pencere tanıtıcısı alınamadı.".into());
+                                let _ = cx.update(|cx| cx.quit());
+                                return;
+                            }
+                            {
+                                unsafe {
+                                    let dark = 1i32;
+                                    DwmSetWindowAttribute(
+                                        gpui_hwnd,
+                                        20,
+                                        (&dark as *const i32).cast(),
+                                        size_of::<i32>() as u32,
+                                    );
+                                    if !tray_icon.is_null() {
+                                        SendMessageW(
+                                            gpui_hwnd,
+                                            WM_SETICON,
+                                            ICON_SMALL as WPARAM,
+                                            tray_icon as LPARAM,
+                                        );
+                                    }
+                                    if !window_icon.is_null() {
+                                        SendMessageW(
+                                            gpui_hwnd,
+                                            WM_SETICON,
+                                            ICON_BIG as WPARAM,
+                                            window_icon as LPARAM,
+                                        );
+                                    }
+                                }
+                            }
+                            if pending_show {
+                                post_show_window();
+                            }
+                            // Start only after GPUI has successfully opened a controllable window.
+                            if startup {
+                                controller_for_open.borrow_mut().start();
+                                notify_dashboard();
+                            }
+                        }
+                        post_sync_tray(true);
+                    }
+                    Err(error) => {
+                        *run_error_for_open.borrow_mut() = Some(error.to_string());
+                        cx.update(|cx| cx.quit());
+                        return;
+                    }
+                }
+
+                loop {
+                    cx.background_executor().timer(POLL_INTERVAL).await;
+                    let Some((controller, dashboard, host_hwnd, last_tip)) =
+                        with_bridge(|bridge| {
+                            (
+                                bridge.controller.clone(),
+                                bridge.dashboard.clone(),
+                                bridge.host_hwnd,
+                                bridge.last_tip.clone(),
+                            )
+                        })
+                    else {
+                        break;
+                    };
+                    let (changed, tip) = {
+                        let mut ctrl = controller.borrow_mut();
+                        let changed = ctrl.poll();
+                        let tip = tray_tip(&ctrl);
+                        (changed, tip)
+                    };
+                    if changed {
+                        if let Some(dashboard) = dashboard.and_then(|weak| weak.upgrade()) {
+                            cx.update(|cx| {
+                                dashboard.update(cx, |_, cx| cx.notify());
+                            });
+                        }
+                        if !host_hwnd.is_null() {
+                            unsafe {
+                                PostMessageW(host_hwnd, SYNC_TRAY, 1, 0);
+                            }
+                        }
+                    } else if tip != last_tip && !host_hwnd.is_null() {
+                        unsafe {
+                            PostMessageW(host_hwnd, SYNC_TRAY, 0, 0);
+                        }
+                    }
+                }
+            })
+            .detach();
+        });
+
+    cleanup_bridge();
+    // Ensure the engine/job handle is released even if the GPUI loop exits unexpectedly.
+    let _ = controller.borrow_mut().stop();
+    drop(controller);
+
+    if let Some(error) = run_error.borrow_mut().take() {
+        unsafe {
+            MessageBoxW(
+                null_mut(),
+                wide(&format!("DSDPİ açılamadı. {error}")).as_ptr(),
+                wide(TITLE).as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
         }
-        let original = SelectObject(buffer, bitmap);
-        let canvas = Canvas {
-            dc: buffer,
-            dpi: state.dpi,
-        };
-        if !state.ink.draw(buffer, bounds) {
-            canvas.fill(bounds, BG);
-        }
-        draw_content(&canvas, state);
-        BitBlt(dc, 0, 0, bounds.right, bounds.bottom, buffer, 0, 0, SRCCOPY);
-        SelectObject(buffer, original);
-        DeleteObject(bitmap);
-        DeleteDC(buffer);
     }
-}
-
-fn draw_content(canvas: &Canvas, state: &State) {
-    let line = DT_SINGLELINE | DT_VCENTER;
-    let logo = canvas.rect([26, 25, 44, 44]);
-    unsafe {
-        DrawIconEx(
-            canvas.dc,
-            logo.left,
-            logo.top,
-            state.icon,
-            logo.right - logo.left,
-            logo.bottom - logo.top,
-            0,
-            null_mut(),
-            DI_NORMAL,
-        );
-    }
-    canvas.text([82, 24, 160, 28], TITLE, 25, 700, TEXT, line);
-    canvas.text(
-        [82, 51, 302, 20],
-        "GoodbyeDPI bağlantı yöneticisi",
-        13,
-        400,
-        MUTED,
-        line,
-    );
-
-    canvas.rounded([26, 95, 474, 261], 18, CARD, BORDER);
-    canvas.text([44, 115, 420, 20], "Bağlantı durumu", 14, 600, MUTED, line);
-    let (heading, description, color) = if state.started.is_some() {
-        ("Başlatılıyor", "GoodbyeDPI hazırlanıyor.", MINT)
-    } else if state.engine.is_some() {
-        ("Etkin", "GoodbyeDPI arka planda çalışıyor.", MINT)
-    } else if state.error.is_some() {
-        (
-            "Dikkat gerekiyor",
-            "Ayrıntıları aşağıda görebilirsiniz.",
-            RED,
-        )
-    } else {
-        (
-            "Kapalı",
-            "Bağlantıyı başlatarak Türkiye profilini etkinleştirin.",
-            MUTED,
-        )
-    };
-    canvas.rounded([44, 154, 10, 10], 5, color, color);
-    canvas.text([65, 138, 411, 41], heading, 31, 650, TEXT, line);
-    canvas.text([44, 184, 438, 24], description, 14, 400, MUTED, line);
-    canvas.rounded([44, 225, 438, 48], 9, BG, BORDER);
-    canvas.text([57, 225, 190, 48], "Bağlantı profili", 13, 500, MUTED, line);
-    canvas.text(
-        [263, 225, 205, 48],
-        "Türkiye",
-        14,
-        650,
-        TEXT,
-        line | DT_RIGHT,
-    );
-
-    canvas.rounded([26, 373, 474, 76], 14, CARD, BORDER);
-    canvas.text(
-        [44, 387, 325, 23],
-        "Windows açılışında başlat",
-        15,
-        650,
-        TEXT,
-        line,
-    );
-    canvas.text(
-        [44, 415, 325, 17],
-        "Oturum açınca Türkiye profili etkinleşir.",
-        13,
-        400,
-        MUTED,
-        line,
-    );
-
-    if let Some(error) = &state.error {
-        canvas.rounded([26, 463, 474, 76], 12, rgb(45, 28, 38), rgb(99, 52, 68));
-        canvas.text(
-            [41, 475, 444, 53],
-            error,
-            13,
-            500,
-            RED,
-            DT_WORDBREAK | DT_EDITCONTROL,
-        );
-    } else if state.tray {
-        canvas.text(
-            [26, 476, 474, 32],
-            "Pencereyi kapattığınızda DSDPİ sistem tepsisinde çalışır.",
-            13,
-            400,
-            MUTED,
-            line | DT_CENTER,
-        );
-    }
-}
-
-fn draw_button(item: &DRAWITEMSTRUCT, state: &State) {
-    let canvas = Canvas {
-        dc: item.hDC,
-        dpi: state.dpi,
-    };
-    let primary = item.CtlID as usize == PRIMARY;
-    let pressed = item.itemState & ODS_SELECTED != 0;
-    let focus = item.itemState & ODS_FOCUS != 0;
-    let (label, fill, color) = if primary && state.engine.is_none() {
-        (
-            connection_label(state),
-            if pressed { rgb(76, 201, 156) } else { MINT },
-            BG,
-        )
-    } else if primary {
-        (
-            connection_label(state),
-            if pressed { BG } else { rgb(36, 48, 67) },
-            TEXT,
-        )
-    } else if state.startup {
-        ("Açık", if pressed { BG } else { rgb(22, 68, 64) }, MINT)
-    } else {
-        ("Kapalı", if pressed { BG } else { rgb(36, 48, 67) }, TEXT)
-    };
-    canvas.fill(item.rcItem, CARD);
-    let mut bounds = item.rcItem;
-    if focus {
-        bounds.left += 3;
-        bounds.top += 3;
-        bounds.right -= 3;
-        bounds.bottom -= 3;
-        unsafe { DrawFocusRect(item.hDC, &item.rcItem) };
-    }
-    unsafe {
-        canvas.rounded_pixels(
-            bounds,
-            9,
-            fill,
-            if primary && state.engine.is_none() {
-                fill
-            } else {
-                BORDER
-            },
-        )
-    };
-    canvas.text_pixels(
-        bounds,
-        label,
-        if primary { 15 } else { 13 },
-        650,
-        color,
-        DT_CENTER | DT_SINGLELINE | DT_VCENTER,
-    );
 }
