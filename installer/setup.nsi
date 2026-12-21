@@ -1,0 +1,103 @@
+Unicode true
+Name "DSDPİ"
+OutFile "../dist/dsdpi-0.1.0-windows-x64-setup.exe"
+InstallDir "$PROGRAMFILES64\dsdpi"
+RequestExecutionLevel admin
+SetCompressor /SOLID lzma
+VIProductVersion "0.1.0.0"
+VIAddVersionKey /LANG=1055 "ProductName" "DSDPİ"
+VIAddVersionKey /LANG=1055 "FileDescription" "DSDPİ Kurulum Programı"
+VIAddVersionKey /LANG=1055 "FileVersion" "0.1.0"
+VIAddVersionKey /LANG=1055 "LegalCopyright" "DSDPİ"
+
+!include "MUI2.nsh"
+!include "x64.nsh"
+!include "WinVer.nsh"
+
+!define MUI_ICON "dsdpi.ico"
+!define MUI_UNICON "dsdpi.ico"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\dsdpi.exe"
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "Turkish"
+
+!macro CheckClosed
+    System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Global\dsdpi.Application") p .r0'
+    ${If} $0 != 0
+        System::Call 'kernel32::CloseHandle(p r0)'
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Devam etmek için DSDPİ sistem tepsisi menüsünden Çıkış’ı seçin."
+        Abort
+    ${EndIf}
+!macroend
+
+Function .onInit
+    ${IfNot} ${IsNativeAMD64}
+    ${OrIfNot} ${AtLeastWin10}
+        MessageBox MB_OK|MB_ICONSTOP "DSDPİ, 64 bit Windows 10 veya Windows 11 gerektirir."
+        Abort
+    ${EndIf}
+    StrCpy $INSTDIR "$PROGRAMFILES64\dsdpi"
+    !insertmacro CheckClosed
+FunctionEnd
+
+Function un.onInit
+    !insertmacro CheckClosed
+FunctionEnd
+
+Section "DSDPİ"
+    SetRegView 64
+    SetShellVarContext all
+    SetOutPath "$INSTDIR"
+    File "../target/x86_64-pc-windows-gnullvm/release/dsdpi.exe"
+    SetOutPath "$INSTDIR\engine"
+    File "../.build/goodbyedpi-0.2.2/x86_64/goodbyedpi.exe"
+    File "../.build/goodbyedpi-0.2.2/x86_64/WinDivert.dll"
+    File "../.build/goodbyedpi-0.2.2/x86_64/WinDivert64.sys"
+    SetOutPath "$INSTDIR\licenses"
+    File "../.build/goodbyedpi-0.2.2/licenses/*"
+    File "THIRD-PARTY.txt"
+    File /oname=LICENSE-dsdpi.txt "../LICENSE"
+
+    SetOutPath "$INSTDIR"
+    Delete "$SMPROGRAMS\dsdpi\dsdpi.lnk"
+    RMDir "$SMPROGRAMS\dsdpi"
+    CreateDirectory "$SMPROGRAMS\DSDPİ"
+    CreateShortcut "$SMPROGRAMS\DSDPİ\DSDPİ.lnk" "$INSTDIR\dsdpi.exe"
+    WriteUninstaller "$INSTDIR\Uninstall.exe"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayName" "DSDPİ"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayVersion" "0.1.0"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayIcon" "$INSTDIR\dsdpi.exe"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+    WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "NoModify" 1
+    WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "NoRepair" 1
+SectionEnd
+
+Section "Uninstall"
+    SetRegView 64
+    SetShellVarContext all
+    ${DisableX64FSRedirection}
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /F /TN dsdpi'
+    Pop $0
+    ${EnableX64FSRedirection}
+    Delete "$SMPROGRAMS\DSDPİ\DSDPİ.lnk"
+    RMDir "$SMPROGRAMS\DSDPİ"
+    Delete "$INSTDIR\dsdpi.exe"
+    Delete "$INSTDIR\engine\goodbyedpi.exe"
+    Delete "$INSTDIR\engine\WinDivert.dll"
+    Delete /REBOOTOK "$INSTDIR\engine\WinDivert64.sys"
+    RMDir /REBOOTOK "$INSTDIR\engine"
+    Delete "$INSTDIR\licenses\LICENSE-getline.txt"
+    Delete "$INSTDIR\licenses\LICENSE-goodbyedpi.txt"
+    Delete "$INSTDIR\licenses\LICENSE-uthash.txt"
+    Delete "$INSTDIR\licenses\LICENSE-windivert.txt"
+    Delete "$INSTDIR\licenses\THIRD-PARTY.txt"
+    Delete "$INSTDIR\licenses\LICENSE-dsdpi.txt"
+    RMDir "$INSTDIR\licenses"
+    Delete "$INSTDIR\Uninstall.exe"
+    RMDir /REBOOTOK "$INSTDIR"
+    DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi"
+SectionEnd
