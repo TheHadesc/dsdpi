@@ -47,26 +47,125 @@ impl Motor {
     }
 }
 
-// The upstream Zapret 2 default HTTP, TLS and QUIC strategies, with Windows capture filters.
-const ZAPRET_PROFILE: &[&str] = &[
-    "--wf-tcp-out=80,443",
-    "--wf-udp-out=443",
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Level {
+    #[default]
+    Full,
+    Balanced,
+    Light,
+}
+
+impl Level {
+    pub const ALL: [Level; 3] = [Self::Full, Self::Balanced, Self::Light];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Full => "Kapsamlı",
+            Self::Balanced => "Dengeli",
+            Self::Light => "Hafif",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Profile {
+    pub motor: Motor,
+    pub level: Level,
+}
+
+impl Profile {
+    pub fn new(motor: Motor, level: Level) -> Self {
+        Self { motor, level }
+    }
+
+    pub fn detail(self) -> &'static str {
+        match (self.motor, self.level) {
+            (Motor::GoodbyeDpi, Level::Full) => "-9",
+            (Motor::GoodbyeDpi, Level::Balanced) => "-8",
+            (Motor::GoodbyeDpi, Level::Light) => "-6",
+            (Motor::Zapret, Level::Full) => "HTTP / HTTPS / QUIC",
+            (Motor::Zapret, Level::Balanced) => "HTTP / HTTPS",
+            (Motor::Zapret, Level::Light) => "HTTPS",
+        }
+    }
+
+    pub fn from_args(args: impl IntoIterator<Item = impl AsRef<str>>) -> Self {
+        let mut profile = Self::default();
+        for arg in args {
+            match arg.as_ref() {
+                "--engine=goodbyedpi" => profile.motor = Motor::GoodbyeDpi,
+                "--engine=zapret" => profile.motor = Motor::Zapret,
+                "--profile=full" => profile.level = Level::Full,
+                "--profile=balanced" => profile.level = Level::Balanced,
+                "--profile=light" => profile.level = Level::Light,
+                _ => {}
+            }
+        }
+        profile
+    }
+
+    pub fn startup_args(self) -> &'static str {
+        match (self.motor, self.level) {
+            (Motor::GoodbyeDpi, Level::Full) => "--startup",
+            (Motor::GoodbyeDpi, Level::Balanced) => "--startup --profile=balanced",
+            (Motor::GoodbyeDpi, Level::Light) => "--startup --profile=light",
+            (Motor::Zapret, Level::Full) => "--startup --engine=zapret",
+            (Motor::Zapret, Level::Balanced) => "--startup --engine=zapret --profile=balanced",
+            (Motor::Zapret, Level::Light) => "--startup --engine=zapret --profile=light",
+        }
+    }
+
+    fn args(self) -> Vec<&'static str> {
+        if self.motor == Motor::GoodbyeDpi {
+            return vec![match self.level {
+                Level::Full => "-9",
+                Level::Balanced => "-8",
+                Level::Light => "-6",
+            }];
+        }
+        let mut args = vec![match self.level {
+            Level::Full | Level::Balanced => "--wf-tcp-out=80,443",
+            Level::Light => "--wf-tcp-out=443",
+        }];
+        if self.level == Level::Full {
+            args.push("--wf-udp-out=443");
+        }
+        args.extend_from_slice(ZAPRET_COMMON);
+        if self.level != Level::Light {
+            args.extend_from_slice(ZAPRET_HTTP);
+            args.push("--new");
+        }
+        args.extend_from_slice(ZAPRET_TLS);
+        if self.level == Level::Full {
+            args.push("--new");
+            args.extend_from_slice(ZAPRET_QUIC);
+        }
+        args
+    }
+}
+
+// Shared upstream strategies; only the captured protocols vary by level.
+const ZAPRET_COMMON: &[&str] = &[
     "--wf-filter-lan=1",
     "--wf-filter-loopback=1",
     "--lua-init=@zapret-lib.lua",
     "--lua-init=@zapret-antidpi.lua",
+];
+const ZAPRET_HTTP: &[&str] = &[
     "--filter-tcp=80",
     "--filter-l7=http",
     "--payload=http_req",
     "--lua-desync=fake:blob=fake_default_http:tcp_md5",
     "--lua-desync=multisplit:pos=method+2",
-    "--new",
+];
+const ZAPRET_TLS: &[&str] = &[
     "--filter-tcp=443",
     "--filter-l7=tls",
     "--payload=tls_client_hello",
     "--lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000",
     "--lua-desync=multidisorder:pos=1,midsld",
-    "--new",
+];
+const ZAPRET_QUIC: &[&str] = &[
     "--filter-udp=443",
     "--filter-l7=quic",
     "--payload=quic_initial",
@@ -77,26 +176,30 @@ pub struct Engine {
     // The job handle is never inherited. Closing it also terminates every descendant.
     job: OwnedHandle,
     process: OwnedHandle,
-    pub motor: Motor,
+    pub profile: Profile,
 }
 
 impl Engine {
-    pub fn start(motor: Motor) -> io::Result<Self> {
+    pub fn start(profile: Profile) -> io::Result<Self> {
         let root = env::current_exe()?;
-        let (binary, args) = match motor {
-            Motor::GoodbyeDpi => (
-                root.with_file_name("engine").join("goodbyedpi.exe"),
-                &["-9"][..],
-            ),
-            Motor::Zapret => (
-                root.with_file_name("zapret").join("winws2.exe"),
-                ZAPRET_PROFILE,
-            ),
+        let binary = match profile.motor {
+            Motor::GoodbyeDpi => root.with_file_name("engine").join("goodbyedpi.exe"),
+            Motor::Zapret => root.with_file_name("zapret").join("winws2.exe"),
         };
-        Self::start_command(&binary, args, motor)
+        Self::start_command(&binary, &profile.args(), profile)
     }
 
-    fn start_command(binary: &Path, args: &[&str], motor: Motor) -> io::Result<Self> {
+    #[cfg(test)]
+    pub(crate) fn mock_profile(profile: Profile) -> Self {
+        Self::start_command(
+            &env::current_exe().unwrap(),
+            &["--exact", "engine::tests::mock_worker", "--ignored"],
+            profile,
+        )
+        .unwrap()
+    }
+
+    fn start_command(binary: &Path, args: &[&str], profile: Profile) -> io::Result<Self> {
         let job = unsafe { CreateJobObjectW(null(), null()) };
         if job.is_null() {
             return Err(io::Error::last_os_error());
@@ -119,7 +222,7 @@ impl Engine {
         Ok(Self {
             job,
             process,
-            motor,
+            profile,
         })
     }
 
@@ -311,7 +414,19 @@ fn system_command(binary: &str) -> Command {
     command
 }
 
-pub fn startup_motor() -> Option<Motor> {
+fn parse_startup_xml(bytes: &[u8]) -> Profile {
+    // schtasks returns UTF-16 XML on some Windows versions and UTF-8 on others.
+    let xml: Vec<u8> = bytes.iter().copied().filter(|byte| *byte != 0).collect();
+    let text = String::from_utf8_lossy(&xml);
+    let args = text
+        .split_once("<Arguments>")
+        .and_then(|(_, rest)| rest.split_once("</Arguments>"))
+        .map(|(args, _)| args)
+        .unwrap_or(&text);
+    Profile::from_args(args.split_whitespace())
+}
+
+pub fn startup_profile() -> Option<Profile> {
     let output = system_command("schtasks.exe")
         .args(["/Query", "/TN", TASK_NAME, "/XML"])
         .stdout(Stdio::piped())
@@ -320,24 +435,12 @@ pub fn startup_motor() -> Option<Motor> {
     if !output.status.success() || output.stdout.is_empty() {
         return None;
     }
-    // schtasks returns UTF-16 XML on some Windows versions and UTF-8 on others.
-    let xml: Vec<u8> = output
-        .stdout
-        .into_iter()
-        .filter(|byte| *byte != 0)
-        .collect();
-    Some(
-        if String::from_utf8_lossy(&xml).contains("--engine=zapret") {
-            Motor::Zapret
-        } else {
-            Motor::GoodbyeDpi
-        },
-    )
+    Some(parse_startup_xml(&output.stdout))
 }
 
-pub fn set_startup(motor: Option<Motor>) -> io::Result<()> {
+pub fn set_startup(profile: Option<Profile>) -> io::Result<()> {
     let mut command;
-    if let Some(motor) = motor {
+    if let Some(profile) = profile {
         let script = r#"
 $ErrorActionPreference = 'Stop'
 $path = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'dsdpi\dsdpi.exe'
@@ -358,13 +461,7 @@ Register-ScheduledTask -TaskName 'dsdpi' -User $user -RunLevel Highest -Action $
                 script,
             ])
             .env("DSDPI_TASK_PATH", env::current_exe()?)
-            .env(
-                "DSDPI_TASK_ARGS",
-                match motor {
-                    Motor::GoodbyeDpi => "--startup",
-                    Motor::Zapret => "--startup --engine=zapret",
-                },
-            );
+            .env("DSDPI_TASK_ARGS", profile.startup_args());
     } else {
         command = system_command("schtasks.exe");
         command.args(["/Delete", "/F", "/TN", TASK_NAME]);
@@ -409,7 +506,7 @@ mod tests {
         Engine::start_command(
             &executable,
             &["--exact", name, "--ignored"],
-            Motor::GoodbyeDpi,
+            Profile::default(),
         )
         .unwrap()
     }
@@ -455,6 +552,208 @@ mod tests {
         let binary = env::current_exe()
             .unwrap()
             .with_file_name("dsdpi-engine-does-not-exist.exe");
-        assert!(Engine::start_command(&binary, &[], Motor::GoodbyeDpi).is_err());
+        assert!(Engine::start_command(&binary, &[], Profile::default()).is_err());
+    }
+
+    #[test]
+    fn level_metadata_and_defaults() {
+        assert_eq!(Level::default(), Level::Full);
+        assert_eq!(Level::ALL, [Level::Full, Level::Balanced, Level::Light]);
+        assert_eq!(Level::Full.name(), "Kapsamlı");
+        assert_eq!(Level::Balanced.name(), "Dengeli");
+        assert_eq!(Level::Light.name(), "Hafif");
+        assert_eq!(
+            Profile::default(),
+            Profile::new(Motor::GoodbyeDpi, Level::Full)
+        );
+    }
+
+    #[test]
+    fn profile_args_and_details_match_all_six_profiles() {
+        assert_eq!(
+            Profile::new(Motor::GoodbyeDpi, Level::Full)
+                .args()
+                .as_slice(),
+            &["-9"]
+        );
+        assert_eq!(Profile::new(Motor::GoodbyeDpi, Level::Full).detail(), "-9");
+
+        assert_eq!(
+            Profile::new(Motor::GoodbyeDpi, Level::Balanced)
+                .args()
+                .as_slice(),
+            &["-8"]
+        );
+        assert_eq!(
+            Profile::new(Motor::GoodbyeDpi, Level::Balanced).detail(),
+            "-8"
+        );
+
+        assert_eq!(
+            Profile::new(Motor::GoodbyeDpi, Level::Light)
+                .args()
+                .as_slice(),
+            &["-6"]
+        );
+        assert_eq!(Profile::new(Motor::GoodbyeDpi, Level::Light).detail(), "-6");
+
+        assert_eq!(
+            Profile::new(Motor::Zapret, Level::Full).args().as_slice(),
+            &[
+                "--wf-tcp-out=80,443",
+                "--wf-udp-out=443",
+                "--wf-filter-lan=1",
+                "--wf-filter-loopback=1",
+                "--lua-init=@zapret-lib.lua",
+                "--lua-init=@zapret-antidpi.lua",
+                "--filter-tcp=80",
+                "--filter-l7=http",
+                "--payload=http_req",
+                "--lua-desync=fake:blob=fake_default_http:tcp_md5",
+                "--lua-desync=multisplit:pos=method+2",
+                "--new",
+                "--filter-tcp=443",
+                "--filter-l7=tls",
+                "--payload=tls_client_hello",
+                "--lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000",
+                "--lua-desync=multidisorder:pos=1,midsld",
+                "--new",
+                "--filter-udp=443",
+                "--filter-l7=quic",
+                "--payload=quic_initial",
+                "--lua-desync=fake:blob=fake_default_quic:repeats=6",
+            ]
+        );
+        assert_eq!(
+            Profile::new(Motor::Zapret, Level::Full).detail(),
+            "HTTP / HTTPS / QUIC"
+        );
+
+        assert_eq!(
+            Profile::new(Motor::Zapret, Level::Balanced)
+                .args()
+                .as_slice(),
+            &[
+                "--wf-tcp-out=80,443",
+                "--wf-filter-lan=1",
+                "--wf-filter-loopback=1",
+                "--lua-init=@zapret-lib.lua",
+                "--lua-init=@zapret-antidpi.lua",
+                "--filter-tcp=80",
+                "--filter-l7=http",
+                "--payload=http_req",
+                "--lua-desync=fake:blob=fake_default_http:tcp_md5",
+                "--lua-desync=multisplit:pos=method+2",
+                "--new",
+                "--filter-tcp=443",
+                "--filter-l7=tls",
+                "--payload=tls_client_hello",
+                "--lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000",
+                "--lua-desync=multidisorder:pos=1,midsld",
+            ]
+        );
+        assert_eq!(
+            Profile::new(Motor::Zapret, Level::Balanced).detail(),
+            "HTTP / HTTPS"
+        );
+
+        assert_eq!(
+            Profile::new(Motor::Zapret, Level::Light).args().as_slice(),
+            &[
+                "--wf-tcp-out=443",
+                "--wf-filter-lan=1",
+                "--wf-filter-loopback=1",
+                "--lua-init=@zapret-lib.lua",
+                "--lua-init=@zapret-antidpi.lua",
+                "--filter-tcp=443",
+                "--filter-l7=tls",
+                "--payload=tls_client_hello",
+                "--lua-desync=fake:blob=fake_default_tls:tcp_md5:tcp_seq=-10000",
+                "--lua-desync=multidisorder:pos=1,midsld",
+            ]
+        );
+        assert_eq!(Profile::new(Motor::Zapret, Level::Light).detail(), "HTTPS");
+    }
+
+    #[test]
+    fn startup_args_and_cli_parsing() {
+        let cases = [
+            (Profile::new(Motor::GoodbyeDpi, Level::Full), "--startup"),
+            (
+                Profile::new(Motor::GoodbyeDpi, Level::Balanced),
+                "--startup --profile=balanced",
+            ),
+            (
+                Profile::new(Motor::GoodbyeDpi, Level::Light),
+                "--startup --profile=light",
+            ),
+            (
+                Profile::new(Motor::Zapret, Level::Full),
+                "--startup --engine=zapret",
+            ),
+            (
+                Profile::new(Motor::Zapret, Level::Balanced),
+                "--startup --engine=zapret --profile=balanced",
+            ),
+            (
+                Profile::new(Motor::Zapret, Level::Light),
+                "--startup --engine=zapret --profile=light",
+            ),
+        ];
+
+        for (profile, expected_args) in cases {
+            assert_eq!(profile.startup_args(), expected_args);
+            assert_eq!(
+                Profile::from_args(expected_args.split_whitespace()),
+                profile
+            );
+        }
+
+        assert_eq!(
+            Profile::from_args(std::iter::empty::<&str>()),
+            Profile::new(Motor::GoodbyeDpi, Level::Full)
+        );
+        assert_eq!(
+            Profile::from_args(["dsdpi.exe", "--startup", "--unknown=1"]),
+            Profile::new(Motor::GoodbyeDpi, Level::Full)
+        );
+        assert_eq!(
+            Profile::from_args(["--engine=zapret", "--profile=unknown"]),
+            Profile::new(Motor::Zapret, Level::Full)
+        );
+    }
+
+    #[test]
+    fn parses_legacy_and_current_task_xml() {
+        let legacy_goodbye =
+            b"<Task><Actions><Exec><Arguments>--startup</Arguments></Exec></Actions></Task>";
+        assert_eq!(
+            parse_startup_xml(legacy_goodbye),
+            Profile::new(Motor::GoodbyeDpi, Level::Full)
+        );
+
+        let legacy_zapret =
+            b"<Task><Actions><Exec><Arguments>--startup --engine=zapret</Arguments></Exec></Actions></Task>";
+        assert_eq!(
+            parse_startup_xml(legacy_zapret),
+            Profile::new(Motor::Zapret, Level::Full)
+        );
+
+        let current_utf16_str = "<Task><Actions><Exec><Arguments>--startup --engine=zapret --profile=balanced</Arguments></Exec></Actions></Task>";
+        let mut current_utf16 = vec![0xFFu8, 0xFE];
+        for unit in current_utf16_str.encode_utf16() {
+            current_utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(
+            parse_startup_xml(&current_utf16),
+            Profile::new(Motor::Zapret, Level::Balanced)
+        );
+
+        let light_goodbye =
+            b"<Task><Actions><Exec><Arguments>--startup --profile=light</Arguments></Exec></Actions></Task>";
+        assert_eq!(
+            parse_startup_xml(light_goodbye),
+            Profile::new(Motor::GoodbyeDpi, Level::Light)
+        );
     }
 }

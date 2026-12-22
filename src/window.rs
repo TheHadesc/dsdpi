@@ -40,7 +40,9 @@ use windows_sys::Win32::{
     },
 };
 
-use crate::{controller::Controller, engine::Motor, install_update::PreparedUpdate, ui::Dashboard};
+use crate::{
+    controller::Controller, engine::Profile, install_update::PreparedUpdate, ui::Dashboard,
+};
 
 const TITLE: &str = "DSDPİ";
 const CLASS: &str = "dsdpi.MainWindow";
@@ -53,7 +55,7 @@ const EXIT: usize = 103;
 const OPEN: usize = 104;
 const TRAY_TOGGLE: usize = 107;
 const WIDTH: f32 = 540.0;
-const HEIGHT: f32 = 720.0;
+const HEIGHT: f32 = 750.0;
 const POLL_INTERVAL: Duration = Duration::from_millis(300);
 
 struct SingleInstanceMutex(HANDLE);
@@ -157,8 +159,12 @@ fn tray_tip(controller: &Controller) -> String {
         "DSDPİ · Dikkat gerekiyor".to_owned()
     } else if controller.started.is_some() {
         "DSDPİ · Başlatılıyor".to_owned()
-    } else if let Some(motor) = controller.active() {
-        format!("DSDPİ · {} etkin", motor.name())
+    } else if let Some(profile) = controller.active_profile() {
+        format!(
+            "DSDPİ · {} · {}",
+            profile.motor.name(),
+            profile.level.name()
+        )
     } else {
         "DSDPİ · Bağlantı kapalı".to_owned()
     }
@@ -338,9 +344,12 @@ fn handle_taskbar_created(host_hwnd: HWND) {
 fn tray_menu(host_hwnd: HWND) {
     let label = with_bridge(|bridge| {
         let ctrl = bridge.controller.borrow();
-        match ctrl.active() {
-            Some(motor) => format!("{} bağlantısını durdur", motor.name()),
-            None => format!("{} bağlantısını başlat", ctrl.selected.name()),
+        match ctrl.active_profile() {
+            Some(profile) => format!("{} · {} durdur", profile.motor.name(), profile.level.name()),
+            None => {
+                let profile = ctrl.selected_profile();
+                format!("{} · {} başlat", profile.motor.name(), profile.level.name())
+            }
         }
     });
     let Some(label) = label else {
@@ -550,7 +559,7 @@ unsafe extern "system" fn host_window_proc(
     }
 }
 
-pub fn run(startup: bool, motor: Motor) {
+pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
     let mutex = unsafe { CreateMutexW(null(), 0, wide(MUTEX).as_ptr()) };
     let status = unsafe { GetLastError() };
     if mutex.is_null() || status == ERROR_ALREADY_EXISTS {
@@ -567,7 +576,10 @@ pub fn run(startup: bool, motor: Motor) {
     }
     let _mutex = SingleInstanceMutex(mutex);
 
-    let controller = Rc::new(RefCell::new(Controller::new(motor)));
+    let controller = Rc::new(RefCell::new(Controller::new(
+        profile,
+        startup || explicit_level,
+    )));
     let run_error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
     let controller_for_app = controller.clone();

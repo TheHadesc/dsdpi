@@ -21,7 +21,7 @@ use windows_sys::Win32::{
 
 use crate::{
     controller::Controller,
-    engine::Motor,
+    engine::{Level, Motor, Profile},
     install_update::PreparedUpdate,
     update::{self, Release},
 };
@@ -138,6 +138,7 @@ pub struct Dashboard {
     logo: Option<Arc<RenderImage>>,
     goodbye_tab_focus: FocusHandle,
     zapret_tab_focus: FocusHandle,
+    profile_focus: [FocusHandle; 3],
     primary_focus: FocusHandle,
     startup_focus: FocusHandle,
     update_focus: FocusHandle,
@@ -169,11 +170,13 @@ impl Dashboard {
     ) -> Self {
         let goodbye_tab_focus = cx.focus_handle().tab_index(1).tab_stop(true);
         let zapret_tab_focus = cx.focus_handle().tab_index(2).tab_stop(true);
-        let primary_focus = cx.focus_handle().tab_index(3).tab_stop(true);
-        let startup_focus = cx.focus_handle().tab_index(4).tab_stop(true);
-        let update_focus = cx.focus_handle().tab_index(5).tab_stop(true);
+        let profile_focus =
+            [3, 4, 5].map(|index| cx.focus_handle().tab_index(index).tab_stop(true));
+        let primary_focus = cx.focus_handle().tab_index(6).tab_stop(true);
+        let startup_focus = cx.focus_handle().tab_index(7).tab_stop(true);
+        let update_focus = cx.focus_handle().tab_index(8).tab_stop(true);
         let selected = controller.borrow().selected;
-        let startup = controller.borrow().startup == Some(selected);
+        let startup = controller.borrow().startup == Some(controller.borrow().selected_profile());
         window.focus(
             if selected == Motor::Zapret {
                 &zapret_tab_focus
@@ -197,6 +200,7 @@ impl Dashboard {
             logo: logo_image(),
             goodbye_tab_focus,
             zapret_tab_focus,
+            profile_focus,
             primary_focus,
             startup_focus,
             update_focus,
@@ -366,6 +370,86 @@ impl Dashboard {
         cx.notify();
     }
 
+    fn select_level(&mut self, level: Level, cx: &mut Context<Self>) {
+        self.controller.borrow_mut().select_level(level);
+        cx.notify();
+    }
+
+    fn render_profiles(&self, selected: Profile, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut row = div().flex().gap(px(5.)).w_full();
+        for (index, level) in Level::ALL.into_iter().enumerate() {
+            let profile = Profile::new(selected.motor, level);
+            let is_selected = profile == selected;
+            row = row.child(
+                div()
+                    .id(("profile", index))
+                    .role(Role::Tab)
+                    .aria_label(format!("{}: {}", level.name(), profile.detail()))
+                    .aria_selected(is_selected)
+                    .track_focus(&self.profile_focus[index])
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(2.))
+                    .h(px(48.))
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_color(if is_selected {
+                        rgba(0x9ee5d65a)
+                    } else {
+                        rgba(0xffffff16)
+                    })
+                    .bg(if is_selected {
+                        gradient(rgba(0x53726fbd), rgba(0x243c3ab8))
+                    } else {
+                        gradient(rgba(0xffffff0d), rgba(0x00000025))
+                    })
+                    .cursor_pointer()
+                    .hover(|style| style.border_color(rgba(0xffffff55)))
+                    .active(|style| style.bg(rgba(0xffffff1c)))
+                    .focus_visible(|style| style.border_color(rgb(FOCUS)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.select_level(level, cx)))
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                        if is_activate_key(event) {
+                            this.select_level(level, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(if is_selected { TEXT_HEX } else { MUTED_HEX }))
+                            .child(level.name()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.))
+                            .text_color(rgb(MUTED_HEX))
+                            .child(profile.detail()),
+                    ),
+            );
+        }
+        div()
+            .id("connection-profiles")
+            .role(Role::TabList)
+            .aria_label("Bağlantı profili")
+            .flex()
+            .flex_col()
+            .gap(px(5.))
+            .w_full()
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(MUTED_HEX))
+                    .child("Bağlantı profili"),
+            )
+            .child(row)
+    }
+
     fn toggle_connection(&mut self, cx: &mut Context<Self>) {
         self.controller.borrow_mut().toggle();
         cx.notify();
@@ -383,8 +467,10 @@ impl Dashboard {
         highlight: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let selected = snapshot.selected == motor;
-        let running = snapshot.active == Some(motor);
+        let selected = snapshot.selected.motor == motor;
+        let running = snapshot
+            .active
+            .is_some_and(|profile| profile.motor == motor);
         let (id, index, focus) = match motor {
             Motor::GoodbyeDpi => ("tab-goodbyedpi", 0, &self.goodbye_tab_focus),
             Motor::Zapret => ("tab-zapret", 1, &self.zapret_tab_focus),
@@ -442,8 +528,8 @@ impl Render for Dashboard {
         let snapshot = {
             let controller = self.controller.borrow();
             Snapshot {
-                selected: controller.selected,
-                active: controller.active(),
+                selected: controller.selected_profile(),
+                active: controller.active_profile(),
                 starting: controller.started.is_some(),
                 startup: controller.startup,
                 error: controller.error.clone(),
@@ -461,7 +547,7 @@ impl Render for Dashboard {
         let has_active_engine = snapshot.active.is_some();
         let mut animating = false;
         let tab = self.tab_slide.read(
-            snapshot.selected == Motor::Zapret,
+            snapshot.selected.motor == Motor::Zapret,
             now,
             reduced,
             &mut animating,
@@ -484,12 +570,12 @@ impl Render for Dashboard {
             window.request_animation_frame();
         }
         let startup_description = match snapshot.startup {
-            Some(motor) => format!("Oturum açınca {} başlar.", motor.name()),
-            None => "Seçili motor otomatik başlatılır.".to_owned(),
-        };
-        let profile = match snapshot.selected {
-            Motor::GoodbyeDpi => "Genel (-9)",
-            Motor::Zapret => "HTTP / TLS / QUIC",
+            Some(profile) => format!(
+                "Oturum açınca {} · {} başlar.",
+                profile.motor.name(),
+                profile.level.name()
+            ),
+            None => "Seçili profil otomatik başlatılır.".to_owned(),
         };
         let button_top = mix(
             mix(rgb(0xa5f2e3), rgb(0x394b5c), glow),
@@ -669,7 +755,7 @@ impl Render for Dashboard {
                                             .bg(rgba(0x070d1699))
                                             .text_size(px(12.))
                                             .text_color(rgb(MUTED_HEX))
-                                            .child(snapshot.selected.version()),
+                                            .child(snapshot.selected.motor.version()),
                                     ),
                             )
                             .child(
@@ -695,30 +781,7 @@ impl Render for Dashboard {
                                             .child(description),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .flex()
-                                    .justify_between()
-                                    .items_center()
-                                    .px(px(12.))
-                                    .h(px(37.))
-                                    .rounded(px(12.))
-                                    .border_1()
-                                    .border_color(rgba(0xffffff12))
-                                    .bg(rgba(0x09111d77))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.))
-                                            .text_color(rgb(MUTED_HEX))
-                                            .child("Bağlantı profili"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .child(profile),
-                                    ),
-                            )
+                            .child(self.render_profiles(snapshot.selected, cx))
                             .child(
                                 div()
                                     .id("primary-action")
@@ -938,10 +1001,10 @@ fn power_orb(glow: f32, status: Rgba) -> impl IntoElement {
         )
 }
 struct Snapshot {
-    selected: Motor,
-    active: Option<Motor>,
+    selected: Profile,
+    active: Option<Profile>,
     starting: bool,
-    startup: Option<Motor>,
+    startup: Option<Profile>,
     error: Option<String>,
     stop_failed: bool,
     action_label: &'static str,
@@ -958,13 +1021,21 @@ fn status_presentation(snapshot: &Snapshot) -> (&'static str, String, Rgba) {
         if snapshot.starting {
             (
                 "Başlatılıyor",
-                format!("{} hazırlanıyor.", snapshot.selected.name()),
+                format!(
+                    "{} · {} hazırlanıyor.",
+                    snapshot.selected.motor.name(),
+                    snapshot.selected.level.name()
+                ),
                 rgb(MINT_HEX),
             )
         } else {
             (
                 "Etkin",
-                format!("{} arka planda çalışıyor.", snapshot.selected.name()),
+                format!(
+                    "{} · {} arka planda çalışıyor.",
+                    snapshot.selected.motor.name(),
+                    snapshot.selected.level.name()
+                ),
                 rgb(MINT_HEX),
             )
         }
@@ -977,7 +1048,11 @@ fn status_presentation(snapshot: &Snapshot) -> (&'static str, String, Rgba) {
     } else if let Some(active) = snapshot.active {
         (
             "Kapalı",
-            format!("{} etkin. Bu motora geçebilirsiniz.", active.name()),
+            format!(
+                "{} · {} etkin. Seçili profile geçebilirsiniz.",
+                active.motor.name(),
+                active.level.name()
+            ),
             rgb(MUTED_HEX),
         )
     } else {

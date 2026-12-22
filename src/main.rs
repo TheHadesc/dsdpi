@@ -15,13 +15,13 @@ mod window;
 
 #[cfg(windows)]
 fn main() {
-    let startup = std::env::args_os().any(|arg| arg == "--startup");
-    let motor = if std::env::args_os().any(|arg| arg == "--engine=zapret") {
-        engine::Motor::Zapret
-    } else {
-        engine::Motor::GoodbyeDpi
-    };
-    window::run(startup, motor);
+    let args: Vec<_> = std::env::args_os()
+        .filter_map(|arg| arg.into_string().ok())
+        .collect();
+    let startup = args.iter().any(|arg| arg == "--startup");
+    let explicit_level = args.iter().any(|arg| arg.starts_with("--profile="));
+    let profile = engine::Profile::from_args(&args);
+    window::run(startup, profile, explicit_level);
 }
 
 #[cfg(not(windows))]
