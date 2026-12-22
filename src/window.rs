@@ -80,6 +80,7 @@ struct Bridge {
     window_icon: HICON,
     tray_icon: HICON,
     tray: bool,
+    quitting: bool,
     shown_once: bool,
     pending_show: bool,
     taskbar_created: u32,
@@ -92,8 +93,30 @@ thread_local! {
     static PENDING_UPDATE: RefCell<Option<PreparedUpdate>> = const { RefCell::new(None) };
 }
 
-pub fn queue_update(update: PreparedUpdate) {
+pub fn queue_update(update: PreparedUpdate) -> bool {
+    let accepted = with_bridge(|bridge| {
+        if bridge.quitting {
+            return false;
+        }
+        bridge.quitting = true;
+        true
+    })
+    .unwrap_or(false);
+    if !accepted {
+        return false;
+    }
     PENDING_UPDATE.with_borrow_mut(|pending| *pending = Some(update));
+    true
+}
+
+pub fn accepting_actions() -> bool {
+    with_bridge(|bridge| !bridge.quitting).unwrap_or(false)
+}
+
+fn begin_exit() {
+    with_bridge(|bridge| bridge.quitting = true);
+    // A user exit or Windows session shutdown cancels a pending update handoff.
+    PENDING_UPDATE.with_borrow_mut(Option::take);
 }
 
 fn with_bridge<R>(f: impl FnOnce(&mut Bridge) -> R) -> Option<R> {
@@ -206,6 +229,9 @@ fn notify_dashboard() {
 
 fn show_gpui_window() {
     let info = with_bridge(|bridge| {
+        if bridge.quitting {
+            return None;
+        }
         if bridge.gpui_hwnd.is_null() {
             bridge.pending_show = true;
             return None;
@@ -326,7 +352,8 @@ fn sync_tray_tip(host_hwnd: HWND, force: bool) {
 }
 
 fn handle_taskbar_created(host_hwnd: HWND) {
-    let Some(icon) = with_bridge(|bridge| bridge.tray_icon) else {
+    let Some(icon) = with_bridge(|bridge| (!bridge.quitting).then_some(bridge.tray_icon)).flatten()
+    else {
         return;
     };
     let restored = add_tray(host_hwnd, icon);
@@ -382,19 +409,21 @@ fn tray_menu(host_hwnd: HWND) {
 }
 
 fn handle_tray_toggle(host_hwnd: HWND) {
-    let Some(controller) = with_bridge(|bridge| bridge.controller.clone()) else {
+    let Some(controller) =
+        with_bridge(|bridge| (!bridge.quitting).then(|| bridge.controller.clone())).flatten()
+    else {
         return;
     };
-    let stopped = {
+    let succeeded = {
         let mut ctrl = controller.borrow_mut();
         if ctrl.active().is_some() {
             ctrl.stop()
         } else {
             ctrl.start();
-            true
+            ctrl.active().is_some()
         }
     };
-    if !stopped {
+    if !succeeded {
         show_gpui_window();
     }
     notify_dashboard();
@@ -408,6 +437,7 @@ fn handle_tray_exit(host_hwnd: HWND) {
     };
     let stopped = controller.borrow_mut().stop();
     if stopped {
+        begin_exit();
         delete_tray(host_hwnd);
         let _ = with_bridge(|bridge| {
             bridge.tray = false;
@@ -432,6 +462,7 @@ fn handle_tray_exit(host_hwnd: HWND) {
 }
 
 fn handle_session_end(host_hwnd: HWND) {
+    begin_exit();
     delete_tray(host_hwnd);
     cleanup_bridge();
     unsafe {
@@ -625,6 +656,7 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                     window_icon,
                     tray_icon,
                     tray,
+                    quitting: false,
                     shown_once: show_initially,
                     pending_show: false,
                     taskbar_created,
@@ -682,6 +714,9 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                 let controller_for_close = controller_for_window.clone();
                 let dashboard_for_close = weak_dashboard.clone();
                 window.on_window_should_close(cx, move |_window, cx| {
+                    if with_bridge(|bridge| bridge.quitting).unwrap_or(false) {
+                        return true;
+                    }
                     // Keep the GPUI window and engine alive while the tray can restore it.
                     // Post the hide to the host to avoid re-entering GPUI's close callback.
                     let hide_posted = with_bridge(|bridge| {
@@ -697,6 +732,7 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                     // If the tray is unavailable, a normal close remains a safe exit.
                     let stopped = controller_for_close.borrow_mut().stop();
                     if stopped {
+                        begin_exit();
                         post_sync_tray(true);
                         true
                     } else {
@@ -788,8 +824,15 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                                 post_show_window();
                             }
                             // Start only after GPUI has successfully opened a controllable window.
-                            if startup {
-                                controller_for_open.borrow_mut().start();
+                            if startup && accepting_actions() {
+                                let started = {
+                                    let mut controller = controller_for_open.borrow_mut();
+                                    controller.start();
+                                    controller.active().is_some()
+                                };
+                                if !started {
+                                    post_show_window();
+                                }
                                 notify_dashboard();
                             }
                         }

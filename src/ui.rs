@@ -12,12 +12,7 @@ use gpui::{
     RenderImage, Rgba, Role, Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient,
     point, prelude::*, px, quad, relative, rgb, rgba,
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use smallvec::SmallVec;
-use windows_sys::Win32::{
-    Foundation::HWND,
-    UI::WindowsAndMessaging::{IsIconic, IsWindowVisible},
-};
 
 use crate::{
     controller::Controller,
@@ -240,6 +235,9 @@ impl Dashboard {
     }
 
     fn update_action(&mut self, cx: &mut Context<Self>) {
+        if !crate::window::accepting_actions() {
+            return;
+        }
         match &self.update_status {
             UpdateStatus::Available(release) => {
                 let release = release.clone();
@@ -253,8 +251,9 @@ impl Dashboard {
                     let _ = this.update(cx, |dashboard, cx| {
                         match result {
                             Ok(prepared) if dashboard.controller.borrow_mut().stop() => {
-                                crate::window::queue_update(prepared);
-                                cx.quit();
+                                if crate::window::queue_update(prepared) {
+                                    cx.quit();
+                                }
                             }
                             Ok(_) => {
                                 dashboard.update_status = UpdateStatus::Failed(
@@ -451,11 +450,17 @@ impl Dashboard {
     }
 
     fn toggle_connection(&mut self, cx: &mut Context<Self>) {
+        if !crate::window::accepting_actions() {
+            return;
+        }
         self.controller.borrow_mut().toggle();
         cx.notify();
     }
 
     fn toggle_startup(&mut self, cx: &mut Context<Self>) {
+        if !crate::window::accepting_actions() {
+            return;
+        }
         self.controller.borrow_mut().toggle_startup();
         cx.notify();
     }
@@ -542,7 +547,7 @@ impl Render for Dashboard {
         let startup_on = snapshot.startup == Some(snapshot.selected);
         let now = Instant::now();
         let reduced = cx.reduce_motion();
-        let visible = window_is_visible(window);
+        let visible = window.is_visible();
         let animate_bg = visible && !reduced;
         let has_active_engine = snapshot.active.is_some();
         let mut animating = false;
@@ -1070,19 +1075,6 @@ fn is_activate_key(event: &KeyDownEvent) -> bool {
         && !event.keystroke.modifiers.alt
         && !event.keystroke.modifiers.platform
         && matches!(event.keystroke.key.as_str(), "enter" | "space")
-}
-
-fn window_is_visible(window: &Window) -> bool {
-    let Ok(handle) = HasWindowHandle::window_handle(window) else {
-        return true;
-    };
-    match handle.as_raw() {
-        RawWindowHandle::Win32(win32) => {
-            let hwnd = win32.hwnd.get() as HWND;
-            unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
-        }
-        _ => true,
-    }
 }
 
 fn ink_ocean_background(has_active_engine: bool, animate: bool) -> impl IntoElement {

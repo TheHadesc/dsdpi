@@ -1,13 +1,14 @@
 Unicode true
 Name "DSDPİ"
-OutFile "..\dist\dsdpi-0.3.4-windows-x64-setup.exe"
+OutFile "..\dist\dsdpi-0.3.5-windows-x64-setup.exe"
 InstallDir "$PROGRAMFILES64\dsdpi"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
-VIProductVersion "0.3.4.0"
+AllowSkipFiles off
+VIProductVersion "0.3.5.0"
 VIAddVersionKey /LANG=1055 "ProductName" "DSDPİ"
 VIAddVersionKey /LANG=1055 "FileDescription" "DSDPİ Kurulum Programı"
-VIAddVersionKey /LANG=1055 "FileVersion" "0.3.4"
+VIAddVersionKey /LANG=1055 "FileVersion" "0.3.5"
 VIAddVersionKey /LANG=1055 "LegalCopyright" "DSDPİ"
 
 !ifndef APP_EXE
@@ -30,13 +31,28 @@ VIAddVersionKey /LANG=1055 "LegalCopyright" "DSDPİ"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Turkish"
 
-!macro CheckClosed
-    System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Global\dsdpi.Application") p .r0'
-    ${If} $0 != 0
+Var ApplicationGuard
+
+; Hold the same named mutex as the application until file/registry changes finish.
+; Checking only in .onInit would leave a race while the welcome page is open.
+!macro AcquireApplicationGuard
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\dsdpi.Application") p .r0 ?e'
+    Pop $1
+    ${If} $0 == 0
+        MessageBox MB_OK|MB_ICONEXCLAMATION "DSDPİ'nin kapalı olduğu doğrulanamadı. Kurulumu yeniden deneyin."
+        Abort
+    ${EndIf}
+    ${If} $1 == 183
         System::Call 'kernel32::CloseHandle(p r0)'
         MessageBox MB_OK|MB_ICONEXCLAMATION "Devam etmek için DSDPİ sistem tepsisi menüsünden Çıkış’ı seçin."
         Abort
     ${EndIf}
+    StrCpy $ApplicationGuard $0
+!macroend
+
+!macro ReleaseApplicationGuard
+    System::Call 'kernel32::CloseHandle(p $ApplicationGuard)'
+    StrCpy $ApplicationGuard 0
 !macroend
 
 Function .onInit
@@ -61,18 +77,16 @@ Function .onInit
         ${EndIf}
     ${EndIf}
     StrCpy $INSTDIR "$PROGRAMFILES64\dsdpi"
-    !insertmacro CheckClosed
+    !insertmacro AcquireApplicationGuard
 FunctionEnd
 
 Function un.onInit
-    !insertmacro CheckClosed
+    !insertmacro AcquireApplicationGuard
 FunctionEnd
 
 Section "DSDPİ"
     SetRegView 64
     SetShellVarContext all
-    SetOutPath "$INSTDIR"
-    File /oname=dsdpi.exe "${APP_EXE}"
     SetOutPath "$INSTDIR\engine"
     File "..\.build\goodbyedpi-0.2.3rc3\goodbyedpi-0.2.3rc3-2\x86_64\goodbyedpi.exe"
     File "..\.build\goodbyedpi-0.2.3rc3\goodbyedpi-0.2.3rc3-2\x86_64\WinDivert.dll"
@@ -93,17 +107,21 @@ Section "DSDPİ"
     File "..\.build\RUST-DEPENDENCIES.txt"
 
     SetOutPath "$INSTDIR"
+    ; Publish the new app only after all required engine files were extracted.
+    File /oname=dsdpi.exe "${APP_EXE}"
     Delete "$SMPROGRAMS\dsdpi\dsdpi.lnk"
     RMDir "$SMPROGRAMS\dsdpi"
     CreateDirectory "$SMPROGRAMS\DSDPİ"
     CreateShortcut "$SMPROGRAMS\DSDPİ\DSDPİ.lnk" "$INSTDIR\dsdpi.exe"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayName" "DSDPİ"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayVersion" "0.3.4"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayVersion" "0.3.5"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayIcon" "$INSTDIR\dsdpi.exe"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "NoModify" 1
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "NoRepair" 1
+    ; The finish-page Run checkbox may now launch DSDPİ.
+    !insertmacro ReleaseApplicationGuard
 SectionEnd
 
 Section "Uninstall"
@@ -144,4 +162,5 @@ Section "Uninstall"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir /REBOOTOK "$INSTDIR"
     DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi"
+    !insertmacro ReleaseApplicationGuard
 SectionEnd
