@@ -1,16 +1,23 @@
 use std::{
     cell::RefCell,
+    f32::consts::TAU,
     rc::Rc,
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 
 use gpui::{
-    Background, BoxShadow, ColorSpace, Context, FocusHandle, FontWeight, ImageSource, IntoElement,
-    KeyDownEvent, ObjectFit, PathBuilder, Render, RenderImage, Rgba, Role, Toggled, Window, canvas,
-    div, img, linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb, rgba,
+    Animation, AnimationExt as _, Background, Bounds, BoxShadow, ColorSpace, Context, FocusHandle,
+    FontWeight, ImageSource, IntoElement, KeyDownEvent, ObjectFit, PathBuilder, Pixels, Render,
+    RenderImage, Rgba, Role, Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient,
+    point, prelude::*, px, quad, relative, rgb, rgba,
 };
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use smallvec::SmallVec;
+use windows_sys::Win32::{
+    Foundation::HWND,
+    UI::WindowsAndMessaging::{IsIconic, IsWindowVisible},
+};
 
 use crate::{
     controller::Controller,
@@ -27,6 +34,9 @@ const RED_HEX: u32 = 0xffa4af;
 const BORDER: u32 = 0xffffff1d;
 const FOCUS: u32 = 0x9cecdf;
 const TRANSITION: Duration = Duration::from_millis(240);
+const INK_CYCLE: Duration = Duration::from_secs(32);
+const INK_MAX_FPS: f32 = 24.0;
+const INK_STATIC_DELTA: f32 = 0.14;
 
 // Retarget from the current interpolated value so rapid clicks never snap.
 struct Transition {
@@ -103,7 +113,7 @@ fn glass_panel() -> gpui::Div {
         .rounded(px(25.))
         .border_1()
         .border_color(rgba(BORDER))
-        .bg(gradient(rgba(0x263342b8), rgba(0x151d2bd9)))
+        .bg(gradient(rgba(0x27272791), rgba(0x101010b5)))
         .shadow(glass_shadow())
 }
 fn logo_image() -> Option<Arc<RenderImage>> {
@@ -172,6 +182,15 @@ impl Dashboard {
             },
             cx,
         );
+
+        let this = cx.entity().downgrade();
+        window
+            .observe_window_visibility(move |_visibility, _window, cx| {
+                if let Some(dashboard) = this.upgrade() {
+                    dashboard.update(cx, |_, cx| cx.notify());
+                }
+            })
+            .detach();
 
         let mut dashboard = Self {
             controller,
@@ -437,6 +456,9 @@ impl Render for Dashboard {
         let startup_on = snapshot.startup == Some(snapshot.selected);
         let now = Instant::now();
         let reduced = cx.reduce_motion();
+        let visible = window_is_visible(window);
+        let animate_bg = visible && !reduced;
+        let has_active_engine = snapshot.active.is_some();
         let mut animating = false;
         let tab = self.tab_slide.read(
             snapshot.selected == Motor::Zapret,
@@ -458,7 +480,7 @@ impl Render for Dashboard {
             self.tab_hover[0].read(self.hovering_tab[0], now, reduced, &mut animating),
             self.tab_hover[1].read(self.hovering_tab[1], now, reduced, &mut animating),
         ];
-        if animating {
+        if animating && visible {
             window.request_animation_frame();
         }
         let startup_description = match snapshot.startup {
@@ -485,11 +507,7 @@ impl Render for Dashboard {
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(linear_gradient(
-                145.,
-                linear_color_stop(rgb(0x19283b), 0.),
-                linear_color_stop(rgb(0x080d15), 1.),
-            ))
+            .bg(rgb(0x030303))
             .font_family("Segoe UI")
             .text_color(rgb(TEXT_HEX))
             .on_key_down(cx.listener(|_this, event: &KeyDownEvent, window, cx| {
@@ -506,20 +524,7 @@ impl Render for Dashboard {
                     cx.stop_propagation();
                 }
             }))
-            .child(
-                // Diffuse color behind the translucent surfaces.
-                div()
-                    .absolute()
-                    .top(px(30.))
-                    .right(px(-115.))
-                    .size(px(370.))
-                    .rounded_full()
-                    .bg(rgba(0x256c7530))
-                    .shadow(vec![
-                        BoxShadow::new(px(0.), px(0.), rgba(0x30888c40).into())
-                            .blur_radius(px(100.)),
-                    ]),
-            )
+            .child(ink_ocean_background(has_active_engine, animate_bg))
             .child(
                 div()
                     .id("dashboard-content")
@@ -540,15 +545,19 @@ impl Render for Dashboard {
                             .child(
                                 div()
                                     .size(px(48.))
-                                    .rounded(px(13.))
+                                    .flex_shrink_0()
+                                    .rounded_full()
                                     .overflow_hidden()
                                     .border_1()
-                                    .border_color(rgba(BORDER))
+                                    .border_color(rgba(0xffffff2c))
+                                    .bg(rgb(0x070707))
+                                    .shadow(glass_shadow())
                                     .when_some(self.logo.clone(), |style, logo| {
                                         style.child(
                                             img(ImageSource::Render(logo))
                                                 .size_full()
-                                                .object_fit(ObjectFit::Contain),
+                                                .rounded_full()
+                                                .object_fit(ObjectFit::Cover),
                                         )
                                     }),
                             )
@@ -602,7 +611,7 @@ impl Render for Dashboard {
                             .rounded_full()
                             .border_1()
                             .border_color(rgba(BORDER))
-                            .bg(rgba(0x080e19a8))
+                            .bg(rgba(0x09090994))
                             .p(px(4.))
                             .child(
                                 div()
@@ -864,7 +873,9 @@ impl Render for Dashboard {
                             .text_size(px(12.))
                             .line_height(px(17.))
                             .text_color(rgb(MUTED_HEX))
-                            .child("Küçültünce tepside çalışır. Kapatınca bağlantı durur.")
+                            .child(
+                                "Pencereyi kapatınca tepside çalışır. Çıkış için tepsi menüsünü kullanın.",
+                            )
                             .into_any_element()
                     }),
             )
@@ -984,4 +995,243 @@ fn is_activate_key(event: &KeyDownEvent) -> bool {
         && !event.keystroke.modifiers.alt
         && !event.keystroke.modifiers.platform
         && matches!(event.keystroke.key.as_str(), "enter" | "space")
+}
+
+fn window_is_visible(window: &Window) -> bool {
+    let Ok(handle) = HasWindowHandle::window_handle(window) else {
+        return true;
+    };
+    match handle.as_raw() {
+        RawWindowHandle::Win32(win32) => {
+            let hwnd = win32.hwnd.get() as HWND;
+            unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+        }
+        _ => true,
+    }
+}
+
+fn ink_ocean_background(has_active_engine: bool, animate: bool) -> impl IntoElement {
+    let container = div().absolute().inset_0().overflow_hidden();
+    if animate {
+        container
+            .with_animation(
+                "ink-ocean",
+                Animation::new(INK_CYCLE).repeat().with_max_fps(INK_MAX_FPS),
+                move |container, delta| {
+                    container.child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, _| {
+                                paint_ink_ocean(bounds, delta, has_active_engine, window);
+                            },
+                        )
+                        .size_full(),
+                    )
+                },
+            )
+            .into_any_element()
+    } else {
+        container
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        paint_ink_ocean(bounds, INK_STATIC_DELTA, has_active_engine, window);
+                    },
+                )
+                .size_full(),
+            )
+            .into_any_element()
+    }
+}
+
+fn paint_ink_ocean(
+    bounds: Bounds<Pixels>,
+    delta: f32,
+    has_active_engine: bool,
+    window: &mut Window,
+) {
+    let phase = delta * TAU;
+    let drift_a = phase.sin();
+    let drift_b = (phase + 1.85).cos();
+    let drift_c = (phase * 2.0 - 0.75).sin();
+    let drift_d = (phase - 1.15).sin();
+
+    // Deep black base with a slow, calm diagonal luminance shift.
+    let base_angle = 152.0 + drift_a * 11.0;
+    let base_top = if has_active_engine {
+        rgb(0x101010)
+    } else {
+        rgb(0x0c0c0c)
+    };
+    let base_bottom = rgb(0x030303);
+    window.paint_quad(quad(
+        bounds,
+        px(0.0),
+        linear_gradient(
+            base_angle,
+            linear_color_stop(base_top, 0.0),
+            linear_color_stop(base_bottom, 1.0),
+        )
+        .color_space(ColorSpace::Oklab),
+        px(0.0),
+        gpui::transparent_black(),
+        Default::default(),
+    ));
+
+    let x0 = bounds.origin.x;
+    let y0 = bounds.origin.y;
+    let w = bounds.size.width;
+    let h = bounds.size.height;
+    let pt = |nx: f32, ny: f32| point(x0 + w * nx, y0 + h * ny);
+
+    // Layer 1: Upper charcoal ink swell.
+    let mut swell = PathBuilder::fill();
+    swell.move_to(pt(-0.08, 0.25 + drift_a * 0.04));
+    swell.cubic_bezier_to(
+        pt(0.54 + drift_b * 0.06, 0.16 + drift_c * 0.03),
+        pt(0.18, 0.05 + drift_b * 0.05),
+        pt(0.36, 0.30 - drift_a * 0.04),
+    );
+    swell.cubic_bezier_to(
+        pt(1.08, 0.23 - drift_a * 0.04),
+        pt(0.74, 0.03 + drift_a * 0.05),
+        pt(0.92, 0.31 + drift_b * 0.04),
+    );
+    swell.line_to(pt(1.08, -0.05));
+    swell.line_to(pt(-0.08, -0.05));
+    swell.close();
+    if let Ok(path) = swell.build() {
+        let top_tint = if has_active_engine {
+            rgba(0xa0a0a044)
+        } else {
+            rgba(0x85858538)
+        };
+        window.paint_path(
+            path,
+            linear_gradient(
+                186.0 + drift_b * 12.0,
+                linear_color_stop(top_tint, 0.0),
+                linear_color_stop(rgba(0x05050500), 1.0),
+            )
+            .color_space(ColorSpace::Oklab),
+        );
+    }
+
+    // Layer 2: Mid-canvas flowing silver ink ribbon behind the main glass card.
+    let mut ribbon = PathBuilder::fill();
+    ribbon.move_to(pt(-0.08, 0.44 + drift_b * 0.05));
+    ribbon.cubic_bezier_to(
+        pt(0.52 + drift_a * 0.05, 0.38 - drift_b * 0.04),
+        pt(0.16, 0.26 + drift_a * 0.05),
+        pt(0.36, 0.52 + drift_c * 0.04),
+    );
+    ribbon.cubic_bezier_to(
+        pt(1.08, 0.35 + drift_a * 0.05),
+        pt(0.72, 0.22 - drift_a * 0.05),
+        pt(0.90, 0.48 - drift_b * 0.04),
+    );
+    ribbon.line_to(pt(1.08, 0.69 + drift_b * 0.04));
+    ribbon.cubic_bezier_to(
+        pt(0.48 - drift_a * 0.05, 0.74 + drift_a * 0.04),
+        pt(0.84, 0.82 - drift_c * 0.04),
+        pt(0.66, 0.60 + drift_b * 0.05),
+    );
+    ribbon.cubic_bezier_to(
+        pt(-0.08, 0.71 - drift_a * 0.04),
+        pt(0.28, 0.86 + drift_b * 0.04),
+        pt(0.10, 0.62 - drift_a * 0.05),
+    );
+    ribbon.close();
+    if let Ok(path) = ribbon.build() {
+        let mid_tint = if has_active_engine {
+            rgba(0xd0d0d056)
+        } else {
+            rgba(0xbababa43)
+        };
+        window.paint_path(
+            path,
+            linear_gradient(
+                118.0 + drift_a * 14.0,
+                linear_color_stop(mid_tint, 0.0),
+                linear_color_stop(rgba(0x08080800), 1.0),
+            )
+            .color_space(ColorSpace::Oklab),
+        );
+    }
+
+    // Layer 3: Soft counter-flowing pale ink plume for layered depth.
+    let mut plume = PathBuilder::fill();
+    plume.move_to(pt(-0.08, 0.62 - drift_d * 0.04));
+    plume.cubic_bezier_to(
+        pt(0.56 - drift_b * 0.05, 0.54 + drift_a * 0.04),
+        pt(0.20, 0.46 - drift_c * 0.04),
+        pt(0.38, 0.68 + drift_d * 0.04),
+    );
+    plume.cubic_bezier_to(
+        pt(1.08, 0.56 + drift_d * 0.04),
+        pt(0.76, 0.44 + drift_b * 0.04),
+        pt(0.92, 0.66 - drift_a * 0.04),
+    );
+    plume.line_to(pt(1.08, 0.86 - drift_a * 0.03));
+    plume.cubic_bezier_to(
+        pt(0.46 + drift_d * 0.05, 0.88 - drift_b * 0.04),
+        pt(0.82, 0.94 + drift_a * 0.03),
+        pt(0.64, 0.76 - drift_c * 0.04),
+    );
+    plume.cubic_bezier_to(
+        pt(-0.08, 0.84 + drift_b * 0.04),
+        pt(0.26, 0.94 - drift_d * 0.03),
+        pt(0.12, 0.78 + drift_a * 0.04),
+    );
+    plume.close();
+    if let Ok(path) = plume.build() {
+        let plume_tint = if has_active_engine {
+            rgba(0xb8b8b832)
+        } else {
+            rgba(0x9c9c9c27)
+        };
+        window.paint_path(
+            path,
+            linear_gradient(
+                244.0 + drift_d * 14.0,
+                linear_color_stop(plume_tint, 0.0),
+                linear_color_stop(rgba(0x07070700), 1.0),
+            )
+            .color_space(ColorSpace::Oklab),
+        );
+    }
+
+    // Layer 4: Lower monochrome undertow anchoring the bottom of the window.
+    let mut undertow = PathBuilder::fill();
+    undertow.move_to(pt(-0.08, 0.79 - drift_b * 0.04));
+    undertow.cubic_bezier_to(
+        pt(0.50 - drift_a * 0.06, 0.84 + drift_c * 0.03),
+        pt(0.20, 0.70 + drift_a * 0.05),
+        pt(0.34, 0.92 - drift_b * 0.04),
+    );
+    undertow.cubic_bezier_to(
+        pt(1.08, 0.75 + drift_b * 0.04),
+        pt(0.70, 0.73 + drift_b * 0.05),
+        pt(0.88, 0.90 - drift_a * 0.04),
+    );
+    undertow.line_to(pt(1.08, 1.06));
+    undertow.line_to(pt(-0.08, 1.06));
+    undertow.close();
+    if let Ok(path) = undertow.build() {
+        let bottom_tint = if has_active_engine {
+            rgba(0xa0a0a04b)
+        } else {
+            rgba(0x8585853b)
+        };
+        window.paint_path(
+            path,
+            linear_gradient(
+                14.0 + drift_c * 10.0,
+                linear_color_stop(bottom_tint, 0.0),
+                linear_color_stop(rgba(0x03030300), 1.0),
+            )
+            .color_space(ColorSpace::Oklab),
+        );
+    }
 }

@@ -4,10 +4,10 @@ DSDPİ, Windows 10 ve 11 x64 için Rust ile yazılmış bir GoodbyeDPI ve Zapret
 
 ## Kurulum ve kullanım
 
-1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.3.2-windows-x64-setup.exe` dosyasını indirip çalıştırın.
+1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.3.3-windows-x64-setup.exe` dosyasını indirip çalıştırın.
 2. Başlat menüsünden **DSDPİ**’yi açın ve WinDivert sürücüsünü yüklemek için gereken Windows yönetici onayını verin.
 3. **GoodbyeDPI** veya **Zapret 2** sekmesini seçip **Bağlantıyı başlat** düğmesine tıklayın. GoodbyeDPI 0.2.3rc3, resmi genel ülke profilini (`-9`) kullanır. Zapret 2 v1.0.9, varsayılan HTTP, TLS ve QUIC stratejilerini kullanır. Her internet sağlayıcısında etkinlik değişebilir.
-4. Küçültme düğmesi uygulamayı sistem tepsisine alır ve bağlantıyı etkin bırakır. Pencerenin kapatma düğmesi ve tepsi menüsündeki **Çıkış** bağlantıyı durdurur ve uygulamayı kapatır.
+4. Küçültme ve kapatma düğmeleri uygulamayı sistem tepsisine alır ve bağlantıyı etkin bırakır. Tepsi simgesinden pencereyi tekrar açabilirsiniz. Tepsi menüsündeki **Çıkış** bağlantıyı durdurur ve uygulamayı kapatır.
 
 İki motor aynı anda çalışmaz. Diğer sekmeye geçtiğinizde **Bu motora geç** düğmesi etkin motorun tüm işlemleri sonlanınca seçili motoru başlatır. Durdurma başarısız olursa hata gösterilir ve diğer motor başlatılmaz. Windows oturumu kapandığında da motor işlemleri sonlandırılır.
 
@@ -41,7 +41,7 @@ rustup target add x86_64-pc-windows-gnullvm
 ./installer/build.sh
 ```
 
-Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/dsdpi-0.3.2-windows-x64-setup.exe` paketine ekler. Linux betiğinde `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
+Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/dsdpi-0.3.3-windows-x64-setup.exe` paketine ekler. Linux betiğinde `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
 
 Windows üzerinde `cargo test --locked` komutu, ağ trafiğine müdahale etmeden örnek alt işlemlerle motor sahipliği ve kapanışını test eder. Gerçek bağlantı testlerinde başlatma, durdurma, küçültüp tepsiden yeniden açma, pencereyi kapatma, oturum açılışında başlatma ve kaldırma akışlarını kontrol edin. Kurulum ve uygulama bu sürümde imzasızdır.
 

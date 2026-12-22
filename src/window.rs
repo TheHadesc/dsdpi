@@ -260,12 +260,14 @@ fn show_gpui_window() {
     }
 }
 
-fn handle_hide_window() {
+fn handle_hide_window(close_requested: bool) {
     let (tray, gpui_hwnd) =
         with_bridge(|bridge| (bridge.tray, bridge.gpui_hwnd)).unwrap_or((false, null_mut()));
     if tray
         && !gpui_hwnd.is_null()
-        && unsafe { IsIconic(gpui_hwnd) != 0 && IsWindowVisible(gpui_hwnd) != 0 }
+        && unsafe {
+            IsWindowVisible(gpui_hwnd) != 0 && (close_requested || IsIconic(gpui_hwnd) != 0)
+        }
     {
         unsafe {
             ShowWindow(gpui_hwnd, SW_HIDE);
@@ -519,7 +521,7 @@ unsafe extern "system" fn host_window_proc(
                 _ => (),
             },
             SHOW_WINDOW => show_gpui_window(),
-            HIDE_WINDOW => handle_hide_window(),
+            HIDE_WINDOW => handle_hide_window(w != 0),
             SYNC_TRAY => sync_tray_tip(window, w != 0),
             TRAY_EVENT => match l as u32 {
                 WM_LBUTTONUP => show_gpui_window(),
@@ -668,6 +670,19 @@ pub fn run(startup: bool, motor: Motor) {
                 let controller_for_close = controller_for_window.clone();
                 let dashboard_for_close = weak_dashboard.clone();
                 window.on_window_should_close(cx, move |_window, cx| {
+                    // Keep the GPUI window and engine alive while the tray can restore it.
+                    // Post the hide to the host to avoid re-entering GPUI's close callback.
+                    let hide_posted = with_bridge(|bridge| {
+                        bridge.tray
+                            && !bridge.host_hwnd.is_null()
+                            && !bridge.gpui_hwnd.is_null()
+                            && unsafe { PostMessageW(bridge.host_hwnd, HIDE_WINDOW, 1, 0) != 0 }
+                    })
+                    .unwrap_or(false);
+                    if hide_posted {
+                        return false;
+                    }
+                    // If the tray is unavailable, a normal close remains a safe exit.
                     let stopped = controller_for_close.borrow_mut().stop();
                     if stopped {
                         post_sync_tray(true);

@@ -1,13 +1,13 @@
 Unicode true
 Name "DSDPİ"
-OutFile "..\dist\dsdpi-0.3.2-windows-x64-setup.exe"
+OutFile "..\dist\dsdpi-0.3.3-windows-x64-setup.exe"
 InstallDir "$PROGRAMFILES64\dsdpi"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
-VIProductVersion "0.3.2.0"
+VIProductVersion "0.3.3.0"
 VIAddVersionKey /LANG=1055 "ProductName" "DSDPİ"
 VIAddVersionKey /LANG=1055 "FileDescription" "DSDPİ Kurulum Programı"
-VIAddVersionKey /LANG=1055 "FileVersion" "0.3.2"
+VIAddVersionKey /LANG=1055 "FileVersion" "0.3.3"
 VIAddVersionKey /LANG=1055 "LegalCopyright" "DSDPİ"
 
 !ifndef APP_EXE
@@ -99,7 +99,7 @@ Section "DSDPİ"
     CreateShortcut "$SMPROGRAMS\DSDPİ\DSDPİ.lnk" "$INSTDIR\dsdpi.exe"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayName" "DSDPİ"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayVersion" "0.3.2"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayVersion" "0.3.3"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayIcon" "$INSTDIR\dsdpi.exe"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "NoModify" 1
