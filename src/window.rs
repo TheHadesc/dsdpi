@@ -43,10 +43,7 @@ use windows_sys::Win32::{
 use crate::{
     controller::Controller, engine::Profile, install_update::PreparedUpdate, ui::Dashboard,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DialogBoxParamW, EndDialog, GWLP_USERDATA, GetDlgItemTextW, GetWindowLongPtrW, IDCANCEL, IDOK,
-    MF_GRAYED, SetWindowLongPtrW, WM_INITDIALOG,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::MF_GRAYED;
 
 const TITLE: &str = "DSDPİ";
 const CLASS: &str = "dsdpi.MainWindow";
@@ -55,12 +52,11 @@ const TRAY_EVENT: u32 = WM_APP + 1;
 const SHOW_WINDOW: u32 = WM_APP + 2;
 const HIDE_WINDOW: u32 = WM_APP + 3;
 const SYNC_TRAY: u32 = WM_APP + 4;
-const PROFILE_DIALOG: u32 = WM_APP + 5;
 const EXIT: usize = 103;
 const OPEN: usize = 104;
 const TRAY_TOGGLE: usize = 107;
 const WIDTH: f32 = 540.0;
-const HEIGHT: f32 = 750.0;
+const HEIGHT: f32 = 690.0;
 const POLL_INTERVAL: Duration = Duration::from_millis(300);
 
 struct SingleInstanceMutex(HANDLE);
@@ -86,7 +82,6 @@ struct Bridge {
     tray_icon: HICON,
     tray: bool,
     quitting: bool,
-    profile_dialog_open: bool,
     shown_once: bool,
     pending_show: bool,
     taskbar_created: u32,
@@ -117,88 +112,6 @@ pub fn queue_update(update: PreparedUpdate) -> bool {
 
 pub fn accepting_actions() -> bool {
     with_bridge(|bridge| !bridge.quitting).unwrap_or(false)
-}
-
-pub fn prompt_for_profile_target() {
-    let _ = with_bridge(|bridge| unsafe { PostMessageW(bridge.host_hwnd, PROFILE_DIALOG, 0, 0) });
-}
-
-unsafe extern "system" fn profile_dialog_proc(
-    dialog: HWND,
-    msg: u32,
-    w: WPARAM,
-    l: LPARAM,
-) -> isize {
-    unsafe {
-        match msg {
-            WM_INITDIALOG => {
-                SetWindowLongPtrW(dialog, GWLP_USERDATA, l);
-                1
-            }
-            WM_COMMAND if (w & 0xffff) as i32 == IDOK => {
-                let mut text = [0u16; 2049];
-                let len =
-                    GetDlgItemTextW(dialog, 201, text.as_mut_ptr(), text.len() as i32) as usize;
-                let result = GetWindowLongPtrW(dialog, GWLP_USERDATA) as *mut String;
-                if !result.is_null() && len < text.len() - 1 {
-                    *result = String::from_utf16_lossy(&text[..len]);
-                }
-                EndDialog(dialog, IDOK as isize);
-                1
-            }
-            WM_COMMAND if (w & 0xffff) as i32 == IDCANCEL => {
-                EndDialog(dialog, IDCANCEL as isize);
-                1
-            }
-            _ => 0,
-        }
-    }
-}
-
-fn handle_profile_dialog() {
-    let info = with_bridge(|bridge| {
-        if bridge.quitting || bridge.profile_dialog_open || bridge.controller.borrow().testing {
-            return None;
-        }
-        let dashboard = bridge.dashboard.clone()?;
-        let app = bridge.async_app.clone()?;
-        bridge.profile_dialog_open = true;
-        Some((bridge.gpui_hwnd, dashboard, app))
-    })
-    .flatten();
-    let Some((parent, dashboard, app)) = info else {
-        return;
-    };
-    let mut input = String::new();
-    let result = unsafe {
-        DialogBoxParamW(
-            GetModuleHandleW(null()),
-            101 as _,
-            parent,
-            Some(profile_dialog_proc),
-            (&mut input as *mut String) as LPARAM,
-        )
-    };
-    with_bridge(|bridge| bridge.profile_dialog_open = false);
-    if result == IDOK as isize || result == -1 {
-        app.spawn(async move |cx| {
-            cx.update(|cx| {
-                if let Some(dashboard) = dashboard.upgrade() {
-                    dashboard.update(cx, |dashboard, cx| {
-                        dashboard.start_profile_test(
-                            if result == -1 {
-                                Err("Adres penceresi açılamadı.".into())
-                            } else {
-                                Ok(input)
-                            },
-                            cx,
-                        )
-                    });
-                }
-            });
-        })
-        .detach();
-    }
 }
 
 fn begin_exit() {
@@ -660,7 +573,6 @@ unsafe extern "system" fn host_window_proc(
             SHOW_WINDOW => show_gpui_window(),
             HIDE_WINDOW => handle_hide_window(w != 0),
             SYNC_TRAY => sync_tray_tip(window, w != 0),
-            PROFILE_DIALOG => handle_profile_dialog(),
             TRAY_EVENT => match l as u32 {
                 WM_LBUTTONUP => show_gpui_window(),
                 WM_RBUTTONUP | WM_CONTEXTMENU => tray_menu(window),
@@ -755,7 +667,6 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                     tray_icon,
                     tray,
                     quitting: false,
-                    profile_dialog_open: false,
                     shown_once: show_initially,
                     pending_show: false,
                     taskbar_created,

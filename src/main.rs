@@ -1,6 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod address;
+
+#[cfg(windows)]
 mod controller;
 #[cfg(windows)]
 mod engine;

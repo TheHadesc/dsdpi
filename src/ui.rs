@@ -7,14 +7,15 @@ use std::{
 };
 
 use gpui::{
-    Animation, AnimationExt as _, Background, Bounds, BoxShadow, ColorSpace, Context, FocusHandle,
-    FontWeight, ImageSource, IntoElement, KeyDownEvent, ObjectFit, PathBuilder, Pixels, Render,
-    RenderImage, Rgba, Role, Toggled, Window, canvas, div, img, linear_color_stop, linear_gradient,
-    point, prelude::*, px, quad, relative, rgb, rgba,
+    Animation, AnimationExt as _, Background, Bounds, BoxShadow, ColorSpace, Context, Entity,
+    FocusHandle, FontWeight, ImageSource, IntoElement, KeyDownEvent, ObjectFit, PathBuilder,
+    Pixels, Render, RenderImage, Rgba, Role, Toggled, Window, canvas, div, img, linear_color_stop,
+    linear_gradient, point, prelude::*, px, quad, relative, rgb, rgba,
 };
 use smallvec::SmallVec;
 
 use crate::{
+    address::Address,
     controller::Controller,
     engine::{Level, Motor, Profile},
     install_update::PreparedUpdate,
@@ -140,6 +141,8 @@ pub struct Dashboard {
     startup_focus: FocusHandle,
     update_focus: FocusHandle,
     profile_test_focus: FocusHandle,
+    recommendation_focus: FocusHandle,
+    profile_address: Entity<Address>,
     profile_test_cancel: Option<Rc<Cell<bool>>>,
     profile_test_status: String,
     recommended: Option<Profile>,
@@ -173,10 +176,13 @@ impl Dashboard {
         let zapret_tab_focus = cx.focus_handle().tab_index(2).tab_stop(true);
         let profile_focus =
             [3, 4, 5].map(|index| cx.focus_handle().tab_index(index).tab_stop(true));
-        let profile_test_focus = cx.focus_handle().tab_index(6).tab_stop(true);
-        let primary_focus = cx.focus_handle().tab_index(7).tab_stop(true);
-        let startup_focus = cx.focus_handle().tab_index(8).tab_stop(true);
-        let update_focus = cx.focus_handle().tab_index(9).tab_stop(true);
+        let address_focus = cx.focus_handle().tab_index(6).tab_stop(true);
+        let profile_address = cx.new(|_| Address::new(address_focus));
+        let profile_test_focus = cx.focus_handle().tab_index(7).tab_stop(true);
+        let recommendation_focus = cx.focus_handle().tab_index(8).tab_stop(true);
+        let primary_focus = cx.focus_handle().tab_index(9).tab_stop(true);
+        let startup_focus = cx.focus_handle().tab_index(10).tab_stop(true);
+        let update_focus = cx.focus_handle().tab_index(11).tab_stop(true);
         let selected = controller.borrow().selected;
         let startup = controller.borrow().startup == Some(controller.borrow().selected_profile());
         window.focus(
@@ -207,6 +213,8 @@ impl Dashboard {
             startup_focus,
             update_focus,
             profile_test_focus,
+            recommendation_focus,
+            profile_address,
             profile_test_cancel: None,
             profile_test_status: String::new(),
             recommended: None,
@@ -284,7 +292,7 @@ impl Dashboard {
         }
     }
 
-    pub fn start_profile_test(&mut self, input: Result<String, String>, cx: &mut Context<Self>) {
+    fn start_profile_test(&mut self, cx: &mut Context<Self>) {
         if !crate::window::accepting_actions()
             || self.controller.borrow().testing
             || matches!(self.update_status, UpdateStatus::Downloading)
@@ -292,7 +300,7 @@ impl Dashboard {
             return;
         }
         self.recommended = None;
-        let url = match input.and_then(|input| probe::target(&input)) {
+        let url = match probe::target(&self.profile_address.read(cx).text) {
             Ok(url) => url,
             Err(error) => {
                 self.profile_test_status = error;
@@ -340,14 +348,19 @@ impl Dashboard {
         if let Some(cancel) = &self.profile_test_cancel {
             cancel.set(true);
             self.profile_test_status = "Profil testi durduruluyor…".into();
-        } else if let Some(profile) = self.recommended.take() {
+        } else {
+            self.start_profile_test(cx);
+        }
+        cx.notify();
+    }
+
+    fn select_recommendation(&mut self, cx: &mut Context<Self>) {
+        if let Some(profile) = self.recommended.take() {
             let mut controller = self.controller.borrow_mut();
             controller.select(profile.motor);
             controller.select_level(profile.level);
             self.profile_test_status =
                 "Profil seçildi. Bağlantı düğmesiyle uygulayabilirsiniz.".into();
-        } else if !matches!(self.update_status, UpdateStatus::Downloading) {
-            crate::window::prompt_for_profile_target();
         }
         cx.notify();
     }
@@ -355,49 +368,110 @@ impl Dashboard {
     fn render_profile_test(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let label = if self.profile_test_cancel.is_some() {
             "İptal"
-        } else if self.recommended.is_some() {
-            "Profili seç"
         } else {
             "Uygun profili bul"
         };
+        let status = if self.profile_test_status.is_empty() {
+            "Test sırasında bağlantı kısa süreli kesilebilir.".to_owned()
+        } else {
+            self.profile_test_status.clone()
+        };
         div()
             .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(10.))
+            .flex_col()
+            .gap(px(4.))
             .child(
                 div()
-                    .flex_1()
-                    .text_size(px(12.))
-                    .text_color(rgb(MUTED_HEX))
-                    .whitespace_normal()
-                    .child(self.profile_test_status.clone()),
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                                if event.keystroke.key == "enter"
+                                    && is_activate_key(event)
+                                    && this.profile_address.read(cx).focus.is_focused(window)
+                                {
+                                    this.start_profile_test(cx);
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .child(self.profile_address.clone()),
+                    )
+                    .child(
+                        div()
+                            .id("profile-test")
+                            .role(Role::Button)
+                            .track_focus(&self.profile_test_focus)
+                            .flex_shrink_0()
+                            .h(px(32.))
+                            .px(px(10.))
+                            .flex()
+                            .items_center()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(rgba(BORDER))
+                            .bg(gradient(rgba(0xffffff19), rgba(0x00000022)))
+                            .text_size(px(12.))
+                            .aria_label(label)
+                            .cursor_pointer()
+                            .hover(|style| style.bg(rgba(0xffffff28)))
+                            .focus_visible(|style| style.border_color(rgb(FOCUS)))
+                            .on_click(cx.listener(|this, _, _, cx| this.profile_test_action(cx)))
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                                if is_activate_key(event) {
+                                    this.profile_test_action(cx);
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .child(label),
+                    ),
             )
             .child(
                 div()
-                    .id("profile-test")
-                    .role(Role::Button)
-                    .aria_label(label)
-                    .track_focus(&self.profile_test_focus)
-                    .rounded_full()
-                    .border_1()
-                    .border_color(rgba(BORDER))
-                    .px(px(12.))
-                    .py(px(6.))
-                    .flex_shrink_0()
-                    .bg(gradient(rgba(0xffffff19), rgba(0x00000022)))
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgba(0xffffff28)))
-                    .focus_visible(|style| style.border_color(rgb(FOCUS)))
-                    .on_click(cx.listener(|this, _, _, cx| this.profile_test_action(cx)))
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                        if is_activate_key(event) {
-                            this.profile_test_action(cx);
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .child(label),
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_size(px(11.))
+                            .line_height(px(15.))
+                            .text_color(rgb(MUTED_HEX))
+                            .line_clamp(2)
+                            .child(status),
+                    )
+                    .when(self.recommended.is_some(), |row| {
+                        row.child(
+                            div()
+                                .id("recommended-profile")
+                                .role(Role::Button)
+                                .aria_label("Profili seç")
+                                .track_focus(&self.recommendation_focus)
+                                .flex_shrink_0()
+                                .cursor_pointer()
+                                .border_1()
+                                .border_color(rgba(BORDER))
+                                .rounded_full()
+                                .px(px(7.))
+                                .text_size(px(11.))
+                                .text_color(rgb(MINT_HEX))
+                                .focus_visible(|style| style.border_color(rgb(FOCUS)))
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.select_recommendation(cx)),
+                                )
+                                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                                    if is_activate_key(event) {
+                                        this.select_recommendation(cx);
+                                        cx.stop_propagation();
+                                    }
+                                }))
+                                .child("Profili seç"),
+                        )
+                    }),
             )
     }
 
@@ -456,7 +530,7 @@ impl Dashboard {
                                 .text_size(px(11.))
                                 .line_height(px(15.))
                                 .text_color(rgb(MUTED_HEX))
-                                .whitespace_normal()
+                                .line_clamp(2)
                                 .child(detail),
                         )
                     }),
@@ -521,7 +595,7 @@ impl Dashboard {
                     .items_center()
                     .justify_center()
                     .gap(px(2.))
-                    .h(px(48.))
+                    .h(px(39.))
                     .rounded(px(12.))
                     .border_1()
                     .border_color(if is_selected {
@@ -620,7 +694,7 @@ impl Dashboard {
             .track_focus(focus)
             .relative()
             .flex_1()
-            .h(px(49.))
+            .h(px(40.))
             .rounded_full()
             .border_1()
             .border_color(rgba(0x00000000))
@@ -753,18 +827,18 @@ impl Render for Dashboard {
                     .id("dashboard-content")
                     .relative()
                     .size_full()
-                    .overflow_y_scroll()
+
                     .flex()
                     .flex_col()
                     .px(px(26.))
-                    .pt(px(23.))
-                    .pb(px(16.))
-                    .gap(px(15.))
+                    .pt(px(14.))
+                    .pb(px(12.))
+                    .gap(px(9.))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(13.))
+                            .gap(px(9.))
                             .child(
                                 div()
                                     .size(px(48.))
@@ -866,10 +940,10 @@ impl Render for Dashboard {
                     .child(
                         glass_panel()
                             .w_full()
-                            .p(px(19.))
+                            .p(px(13.))
                             .flex()
                             .flex_col()
-                            .gap(px(13.))
+                            .gap(px(9.))
                             .child(
                                 div()
                                     .flex()
@@ -927,7 +1001,7 @@ impl Render for Dashboard {
                                     .aria_label(snapshot.action_label)
                                     .track_focus(&self.primary_focus)
                                     .w_full()
-                                    .h(px(52.))
+                                    .h(px(43.))
                                     .rounded_full()
                                     .border_1()
                                     .border_color(mix(rgba(0xffffff95), rgba(0xffffff33), glow))
@@ -966,7 +1040,7 @@ impl Render for Dashboard {
                         glass_panel()
                             .w_full()
                             .px(px(17.))
-                            .py(px(14.))
+                            .py(px(9.))
                             .flex()
                             .items_center()
                             .gap(px(12.))
@@ -1064,7 +1138,7 @@ impl Render for Dashboard {
                             .text_size(px(12.))
                             .line_height(px(16.))
                             .text_color(rgb(RED_HEX))
-                            .whitespace_normal()
+                            .line_clamp(2)
                             .child(error)
                             .into_any_element()
                     } else {
@@ -1087,7 +1161,7 @@ fn power_orb(glow: f32, status: Rgba) -> impl IntoElement {
     let highlight = mix(rgb(0x6b839d), status, glow);
     let rim = mix(rgba(0xffffff22), highlight, glow * 0.42);
     div()
-        .size(px(108.))
+        .size(px(70.))
         .relative()
         .flex()
         .items_center()
@@ -1102,7 +1176,7 @@ fn power_orb(glow: f32, status: Rgba) -> impl IntoElement {
         ])
         .child(
             div()
-                .size(px(90.))
+                .size(px(58.))
                 .rounded_full()
                 .border_1()
                 .border_color(rim)
