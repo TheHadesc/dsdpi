@@ -1,5 +1,5 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     f32::consts::TAU,
     rc::Rc,
     sync::{Arc, OnceLock},
@@ -18,6 +18,8 @@ use crate::{
     controller::Controller,
     engine::{Level, Motor, Profile},
     install_update::PreparedUpdate,
+    probe,
+    profile_test::{self, Outcome},
     update::{self, Release},
 };
 
@@ -137,6 +139,10 @@ pub struct Dashboard {
     primary_focus: FocusHandle,
     startup_focus: FocusHandle,
     update_focus: FocusHandle,
+    profile_test_focus: FocusHandle,
+    profile_test_cancel: Option<Rc<Cell<bool>>>,
+    profile_test_status: String,
+    recommended: Option<Profile>,
     update_status: UpdateStatus,
     tab_slide: Transition,
     power_glow: Transition,
@@ -167,9 +173,10 @@ impl Dashboard {
         let zapret_tab_focus = cx.focus_handle().tab_index(2).tab_stop(true);
         let profile_focus =
             [3, 4, 5].map(|index| cx.focus_handle().tab_index(index).tab_stop(true));
-        let primary_focus = cx.focus_handle().tab_index(6).tab_stop(true);
-        let startup_focus = cx.focus_handle().tab_index(7).tab_stop(true);
-        let update_focus = cx.focus_handle().tab_index(8).tab_stop(true);
+        let profile_test_focus = cx.focus_handle().tab_index(6).tab_stop(true);
+        let primary_focus = cx.focus_handle().tab_index(7).tab_stop(true);
+        let startup_focus = cx.focus_handle().tab_index(8).tab_stop(true);
+        let update_focus = cx.focus_handle().tab_index(9).tab_stop(true);
         let selected = controller.borrow().selected;
         let startup = controller.borrow().startup == Some(controller.borrow().selected_profile());
         window.focus(
@@ -199,6 +206,10 @@ impl Dashboard {
             primary_focus,
             startup_focus,
             update_focus,
+            profile_test_focus,
+            profile_test_cancel: None,
+            profile_test_status: String::new(),
+            recommended: None,
             update_status: UpdateStatus::Checking,
             tab_slide: Transition::new(if selected == Motor::Zapret { 1. } else { 0. }),
             power_glow: Transition::new(0.),
@@ -235,7 +246,7 @@ impl Dashboard {
     }
 
     fn update_action(&mut self, cx: &mut Context<Self>) {
-        if !crate::window::accepting_actions() {
+        if !crate::window::accepting_actions() || self.controller.borrow().testing {
             return;
         }
         match &self.update_status {
@@ -271,6 +282,123 @@ impl Dashboard {
             UpdateStatus::Current | UpdateStatus::Failed(_) => self.check_updates(cx),
             UpdateStatus::Checking | UpdateStatus::Downloading => (),
         }
+    }
+
+    pub fn start_profile_test(&mut self, input: Result<String, String>, cx: &mut Context<Self>) {
+        if !crate::window::accepting_actions()
+            || self.controller.borrow().testing
+            || matches!(self.update_status, UpdateStatus::Downloading)
+        {
+            return;
+        }
+        self.recommended = None;
+        let url = match input.and_then(|input| probe::target(&input)) {
+            Ok(url) => url,
+            Err(error) => {
+                self.profile_test_status = error;
+                cx.notify();
+                return;
+            }
+        };
+        let host = url.host_str().unwrap_or_default().to_owned();
+        let motor = self.controller.borrow().selected;
+        let controller = self.controller.clone();
+        controller.borrow_mut().testing = true;
+        let cancel = Rc::new(Cell::new(false));
+        self.profile_test_cancel = Some(cancel.clone());
+        self.profile_test_status = format!("{} · {} test ediliyor…", motor.name(), host);
+        cx.spawn(async move |this, cx| {
+            let result = profile_test::run(cx, controller.clone(), url, motor, cancel).await;
+            controller.borrow_mut().testing = false;
+            let _ = this.update(cx, |dashboard, cx| {
+                dashboard.profile_test_cancel = None;
+                dashboard.profile_test_status = match result {
+                    Ok(Outcome::AlreadyReachable) => format!("{host}: motorsuz HTTPS erişimi var."),
+                    Ok(Outcome::Found(profile)) => {
+                        dashboard.recommended = Some(profile);
+                        format!(
+                            "{host}: {} · {} öneriliyor.",
+                            profile.motor.name(),
+                            profile.level.name()
+                        )
+                    }
+                    Ok(Outcome::NoMatch) => format!("{host}: çalışan profil bulunamadı."),
+                    Ok(Outcome::Cancelled) => "Profil testi iptal edildi.".into(),
+                    Err(error) => error,
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn profile_test_action(&mut self, cx: &mut Context<Self>) {
+        if !crate::window::accepting_actions() {
+            return;
+        }
+        if let Some(cancel) = &self.profile_test_cancel {
+            cancel.set(true);
+            self.profile_test_status = "Profil testi durduruluyor…".into();
+        } else if let Some(profile) = self.recommended.take() {
+            let mut controller = self.controller.borrow_mut();
+            controller.select(profile.motor);
+            controller.select_level(profile.level);
+            self.profile_test_status =
+                "Profil seçildi. Bağlantı düğmesiyle uygulayabilirsiniz.".into();
+        } else if !matches!(self.update_status, UpdateStatus::Downloading) {
+            crate::window::prompt_for_profile_target();
+        }
+        cx.notify();
+    }
+
+    fn render_profile_test(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let label = if self.profile_test_cancel.is_some() {
+            "İptal"
+        } else if self.recommended.is_some() {
+            "Profili seç"
+        } else {
+            "Uygun profili bul"
+        };
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(12.))
+                    .text_color(rgb(MUTED_HEX))
+                    .whitespace_normal()
+                    .child(self.profile_test_status.clone()),
+            )
+            .child(
+                div()
+                    .id("profile-test")
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .track_focus(&self.profile_test_focus)
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgba(BORDER))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .flex_shrink_0()
+                    .bg(gradient(rgba(0xffffff19), rgba(0x00000022)))
+                    .text_size(px(12.))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(rgba(0xffffff28)))
+                    .focus_visible(|style| style.border_color(rgb(FOCUS)))
+                    .on_click(cx.listener(|this, _, _, cx| this.profile_test_action(cx)))
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        if is_activate_key(event) {
+                            this.profile_test_action(cx);
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(label),
+            )
     }
 
     fn render_update(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -450,7 +578,7 @@ impl Dashboard {
     }
 
     fn toggle_connection(&mut self, cx: &mut Context<Self>) {
-        if !crate::window::accepting_actions() {
+        if !crate::window::accepting_actions() || self.controller.borrow().testing {
             return;
         }
         self.controller.borrow_mut().toggle();
@@ -458,7 +586,7 @@ impl Dashboard {
     }
 
     fn toggle_startup(&mut self, cx: &mut Context<Self>) {
-        if !crate::window::accepting_actions() {
+        if !crate::window::accepting_actions() || self.controller.borrow().testing {
             return;
         }
         self.controller.borrow_mut().toggle_startup();
@@ -539,7 +667,11 @@ impl Render for Dashboard {
                 startup: controller.startup,
                 error: controller.error.clone(),
                 stop_failed: controller.stop_failed,
-                action_label: controller.connection_label(),
+                action_label: if controller.testing {
+                    "Profil testi sürüyor…"
+                } else {
+                    controller.connection_label()
+                },
             }
         };
         let (heading, description, status_color) = status_presentation(&snapshot);
@@ -787,6 +919,7 @@ impl Render for Dashboard {
                                     ),
                             )
                             .child(self.render_profiles(snapshot.selected, cx))
+                            .child(self.render_profile_test(cx))
                             .child(
                                 div()
                                     .id("primary-action")

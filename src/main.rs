@@ -7,6 +7,10 @@ mod engine;
 #[cfg(windows)]
 mod install_update;
 #[cfg(windows)]
+mod probe;
+#[cfg(windows)]
+mod profile_test;
+#[cfg(windows)]
 mod ui;
 #[cfg(windows)]
 mod update;

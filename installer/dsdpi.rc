@@ -1,8 +1,31 @@
+#define DS_SETFONT 0x40
+#define DS_MODALFRAME 0x80
+#define WS_POPUP 0x80000000
+#define WS_CAPTION 0x00C00000
+#define WS_SYSMENU 0x00080000
+#define WS_BORDER 0x00800000
+#define WS_TABSTOP 0x00010000
+#define ES_AUTOHSCROLL 0x0080
+#define IDOK 1
+#define IDCANCEL 2
+
+101 DIALOGEX 0, 0, 250, 88
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Uygun profili bul"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT L"HTTPS site adresi", -1, 10, 9, 228, 10
+    EDITTEXT 201, 10, 22, 230, 14, ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER
+    LTEXT L"Test, bağlantıyı geçici olarak kesebilir.", -1, 10, 43, 230, 12
+    DEFPUSHBUTTON L"Test et", IDOK, 134, 64, 50, 14
+    PUSHBUTTON L"İptal", IDCANCEL, 190, 64, 50, 14
+END
+
 1 ICON "dsdpi.ico"
 1 24 "dsdpi.manifest"
 1 VERSIONINFO
-FILEVERSION 0,3,5,0
-PRODUCTVERSION 0,3,5,0
+FILEVERSION 0,3,6,0
+PRODUCTVERSION 0,3,6,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -11,10 +34,10 @@ BEGIN
     BLOCK "041F04B0"
     BEGIN
       VALUE "FileDescription", L"DSDPİ"
-      VALUE "FileVersion", "0.3.5"
+      VALUE "FileVersion", "0.3.6"
       VALUE "OriginalFilename", "dsdpi.exe"
       VALUE "ProductName", L"DSDPİ"
-      VALUE "ProductVersion", "0.3.5"
+      VALUE "ProductVersion", "0.3.6"
     END
   END
   BLOCK "VarFileInfo"

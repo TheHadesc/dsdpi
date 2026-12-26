@@ -11,6 +11,7 @@ pub struct Controller {
     zapret_level: Level,
     pub error: Option<String>,
     pub stop_failed: bool,
+    pub testing: bool,
 }
 
 #[cfg(test)]
@@ -29,6 +30,7 @@ mod tests {
             zapret_level: Level::Full,
             error: None,
             stop_failed: false,
+            testing: false,
         };
         assert_eq!(controller.connection_label(), "Bağlantıyı durdur");
         controller.select_level(Level::Balanced);
@@ -58,6 +60,7 @@ impl Controller {
             zapret_level: Level::Full,
             error: None,
             stop_failed: false,
+            testing: false,
         };
         if let Some(startup) = controller.startup {
             controller.set_level(startup.motor, startup.level);
@@ -122,18 +125,22 @@ impl Controller {
     }
 
     pub fn start(&mut self) {
+        self.start_profile(self.selected_profile());
+    }
+
+    pub fn start_profile(&mut self, profile: Profile) {
         if self.engine.is_some() {
             return;
         }
         self.error = None;
         self.stop_failed = false;
-        match Engine::start(self.selected_profile()) {
+        match Engine::start(profile) {
             Ok(engine) => {
                 self.engine = Some(engine);
                 self.started = Some(Instant::now());
             }
             Err(error) => {
-                self.error = Some(format!("{} başlatılamadı. {error}", self.selected.name()))
+                self.error = Some(format!("{} başlatılamadı. {error}", profile.motor.name()))
             }
         }
     }
@@ -151,6 +158,12 @@ impl Controller {
 
     pub fn active_profile(&self) -> Option<Profile> {
         self.engine.as_ref().map(|engine| engine.profile)
+    }
+
+    pub fn profile_running(&self, profile: Profile) -> bool {
+        self.engine
+            .as_ref()
+            .is_some_and(|engine| engine.profile == profile && engine.running().unwrap_or(false))
     }
 
     pub fn stop(&mut self) -> bool {
