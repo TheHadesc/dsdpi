@@ -1,4 +1,6 @@
-<img src="assets/zdpi.svg" width="72" alt="ZDPİ">
+<p align="center">
+  <img src="assets/zdpi.svg" width="72" alt="ZDPİ">
+</p>
 
 # ZDPİ
 
