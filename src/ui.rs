@@ -1,9 +1,11 @@
+mod tools;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
+use tools::{Page, Tools};
 
 use gpui::{
     Background, BoxShadow, ColorSpace, Context, Entity, FocusHandle, FontWeight, ImageSource,
@@ -116,6 +118,7 @@ fn logo_image() -> Option<Arc<RenderImage>> {
 }
 
 pub struct Dashboard {
+    tools: Tools,
     controller: Rc<RefCell<Controller>>,
     logo: Option<Arc<RenderImage>>,
     goodbye_tab_focus: FocusHandle,
@@ -190,6 +193,7 @@ impl Dashboard {
             .detach();
 
         let mut dashboard = Self {
+            tools: Tools::new(cx),
             controller,
             logo: logo_image(),
             goodbye_tab_focus,
@@ -281,6 +285,9 @@ impl Dashboard {
     }
 
     fn start_profile_test(&mut self, cx: &mut Context<Self>) {
+        if self.tools.busy {
+            return;
+        }
         if !crate::window::accepting_actions()
             || self.controller.borrow().testing
             || matches!(self.update_status, UpdateStatus::Downloading)
@@ -296,8 +303,17 @@ impl Dashboard {
                 return;
             }
         };
-        let host = url.host_str().unwrap_or_default().to_owned();
+        let host = url
+            .host_str()
+            .unwrap_or_default()
+            .trim_end_matches('.')
+            .to_owned();
         let motor = self.controller.borrow().selected;
+        if motor == Motor::Zapret && !self.tools.lists.applies(&host) {
+            self.profile_test_status = "Bu site Zapret 2 listelerinin dışında.".into();
+            cx.notify();
+            return;
+        }
         let controller = self.controller.clone();
         controller.borrow_mut().testing = true;
         let cancel = Rc::new(Cell::new(false));
@@ -312,6 +328,12 @@ impl Dashboard {
                     Ok(Outcome::AlreadyReachable) => format!("{host}: motorsuz HTTPS erişimi var."),
                     Ok(Outcome::Found(profile)) => {
                         dashboard.recommended = Some(profile);
+                        if let Err(err) = dashboard.tools.working.remember(&[profile], &host, false)
+                        {
+                            dashboard.profile_test_status = err;
+                            cx.notify();
+                            return;
+                        }
                         format!(
                             "{host}: {} · {} öneriliyor.",
                             profile.motor.name(),
@@ -983,8 +1005,11 @@ impl Render for Dashboard {
                                             }),
                                     ),
                             )
+                            .child(self.tools_link(cx))
                             .child(self.window_controls()),
                     )
+                    .when(self.tools.page != Page::Home, |root| root.child(self.render_tools(cx)))
+                    .when(self.tools.page == Page::Home, |root| root
                     .child(
                         div()
                             .id("engine-tabs")
@@ -1263,7 +1288,7 @@ impl Render for Dashboard {
                                 "Pencereyi kapatınca tepside çalışır. Çıkış için tepsi menüsünü kullanın.",
                             )
                             .into_any_element()
-                    }),
+                    })),
             )
     }
 }

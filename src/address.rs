@@ -12,6 +12,7 @@ const MAX_BYTES: usize = 2048;
 pub struct Address {
     pub focus: FocusHandle,
     pub text: String,
+    label: &'static str,
     cursor: usize,
     anchor: usize,
     marked: Option<Range<usize>>,
@@ -23,10 +24,21 @@ impl Address {
         Self {
             focus,
             text: String::new(),
+            label: "HTTPS site adresi",
             cursor: 0,
             anchor: 0,
             marked: None,
             layout: Rc::default(),
+        }
+    }
+
+    pub fn domains(focus: FocusHandle, label: &'static str, text: &str) -> Self {
+        Self {
+            label,
+            text: text.to_owned(),
+            cursor: text.len(),
+            anchor: text.len(),
+            ..Self::new(focus)
         }
     }
 
@@ -72,6 +84,16 @@ impl Address {
     fn replace(&mut self, range: Range<usize>, input: &str) -> Range<usize> {
         let budget = MAX_BYTES - (self.text.len() - range.len());
         let input = input.trim_matches(['\r', '\n', '\t']);
+        let normalized;
+        let input = if self.label != "HTTPS site adresi" {
+            normalized = input.replace(['\n', '\r', '\t'], ",");
+            if normalized.len() > budget {
+                return range.start..range.start;
+            }
+            normalized.as_str()
+        } else {
+            input
+        };
         let mut end = input.len().min(budget);
         while !input.is_char_boundary(end) {
             end -= 1;
@@ -277,15 +299,20 @@ impl Render for Address {
         let cursor = self.cursor;
         let empty = self.text.is_empty();
         let display: SharedString = if empty {
-            "https://ornek.com".into()
+            if self.label == "HTTPS site adresi" {
+                "https://ornek.com"
+            } else {
+                "ornek.com, site.org"
+            }
+            .into()
         } else {
             self.text.clone().into()
         };
         let layout = self.layout.clone();
         div()
-            .id("profile-address")
+            .id(self.label)
             .role(Role::TextInput)
-            .aria_label("HTTPS site adresi")
+            .aria_label(self.label)
             .aria_value(self.text.clone())
             .track_focus(&self.focus)
             .h(px(38.))

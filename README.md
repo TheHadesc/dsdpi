@@ -4,7 +4,7 @@ DSDPİ, Windows 10 ve 11 x64 için Rust ile yazılmış bir GoodbyeDPI ve Zapret
 
 ## Kurulum ve kullanım
 
-1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.3.12-windows-x64-setup.exe` dosyasını indirip çalıştırın.
+1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.4.0-windows-x64-setup.exe` dosyasını indirip çalıştırın.
 2. Başlat menüsünden **DSDPİ**’yi açın ve WinDivert sürücüsünü yüklemek için gereken Windows yönetici onayını verin.
 3. **GoodbyeDPI** veya **Zapret 2** sekmesini ve bağlantı profilini seçip **Bağlantıyı başlat** düğmesine tıklayın. Her internet sağlayıcısında etkinlik değişebilir.
 4. Küçültme ve kapatma düğmeleri uygulamayı sistem tepsisine alır ve bağlantıyı etkin bırakır. Tepsi simgesinden pencereyi tekrar açabilirsiniz. Tepsi menüsündeki **Çıkış** bağlantıyı durdurur ve uygulamayı kapatır.
@@ -22,6 +22,16 @@ DSDPİ, Windows 10 ve 11 x64 için Rust ile yazılmış bir GoodbyeDPI ve Zapret
 Seçilen profil **Bu profile geç** düğmesiyle uygulanır. Mevcut motor tamamen durdurulduktan sonra yeni profil başlar. Windows başlangıç seçeneği etkinleştirildiğinde seçili motor ve profil kaydedilir.
 
 HTTPS adresini profil seçeneklerinin altındaki alana girin ve **Uygun profili bul** düğmesine basın. DSDPİ önce motorsuz erişimi kontrol eder. Ardından gerektiğinde Hafif, Dengeli ve Kapsamlı profilleri sırayla dener. İki başarılı HTTPS yanıtı veren ilk profili önerir. Test geçici bağlantı kesintisine yol açabilir. Test tamamlandığında veya iptal edildiğinde önceki motor ve profil geri yüklenir. **Profili seç** öneriyi seçer. Bağlantı düğmesi seçili profili uygular. Sonuç test edilen adres ve HTTPS üzerinden TCP erişimi için geçerlidir.
+
+## Araçlar
+
+**Testler** bölümüne bir alan adı veya HTTPS adresi girin. DNS kontrolü Windows ve Cloudflare DoH yanıtlarını karşılaştırır. Sorgu alan adını Cloudflare’a gönderir. Farklı IP adresleri tek başına müdahaleyi kanıtlamaz.
+
+**Blockcheck** önce motorsuz erişimi sınar. Gerektiğinde iki motorun altı hazır profilini dener ve başarılı olanları kaydeder. Test HTTPS üzerinden TCP erişimini ölçer. Test sırasında bağlantınız kısa süreli kesilebilir.
+
+**Çalışan profiller** hızlı test ve Blockcheck sonuçlarını gösterir. Her profil için son başarılı alan adı bu Windows kullanıcısına kaydedilir. **Seç** ile profili ana ekrana getirin ve bağlantı düğmesiyle uygulayın. **Kayıtları temizle** tüm kayıtları siler.
+
+**Site listeleri** varsayılan olarak kapalıdır. Zapret 2’yi durdurun, site filtresini açıp alan adlarını virgülle ayırarak girin ve **Kaydet** düğmesine basın. Hostlist yalnızca belirtilen siteleri kapsar. Boş bırakılırsa tüm siteler kapsama girer. Excludelist eşleşmeleri önceliklidir. Listeler alt alan adlarını da kapsar ve Zapret 2’nin sonraki başlangıcında uygulanır. GoodbyeDPI kendi profil kapsamını kullanır.
 
 ## Windows ayarları ve bağlantı
 
@@ -59,7 +69,7 @@ rustup target add x86_64-pc-windows-gnullvm
 ./installer/build.sh
 ```
 
-Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/dsdpi-0.3.12-windows-x64-setup.exe` paketine ekler. Linux betiğinde `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
+Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/dsdpi-0.4.0-windows-x64-setup.exe` paketine ekler. Linux betiğinde `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
 
 Windows üzerinde `cargo test --locked` komutu, ağ trafiğine müdahale etmeden örnek alt işlemlerle motor sahipliği ve kapanışını test eder. Gerçek bağlantı testlerinde başlatma, durdurma, küçültüp tepsiden yeniden açma, pencereyi kapatma, oturum açılışında başlatma ve kaldırma akışlarını kontrol edin. Kurulum ve uygulama bu sürümde imzasızdır.
 

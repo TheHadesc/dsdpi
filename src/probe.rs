@@ -106,7 +106,7 @@ fn is_localhost(host: &str) -> bool {
     lower == "localhost" || lower.ends_with(".localhost")
 }
 
-fn is_valid_domain(host: &str) -> bool {
+pub(crate) fn is_valid_domain(host: &str) -> bool {
     if host.is_empty() || host.len() > 253 {
         return false;
     }

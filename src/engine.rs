@@ -24,7 +24,7 @@ use windows_sys::Win32::{
 
 const TASK_NAME: &str = "dsdpi";
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Motor {
     #[default]
     GoodbyeDpi,
@@ -47,7 +47,7 @@ impl Motor {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Level {
     #[default]
     Full,
@@ -67,7 +67,7 @@ impl Level {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Profile {
     pub motor: Motor,
     pub level: Level,
@@ -113,6 +113,17 @@ impl Profile {
             (Motor::Zapret, Level::Balanced) => "--startup --engine=zapret --profile=balanced",
             (Motor::Zapret, Level::Light) => "--startup --engine=zapret --profile=light",
         }
+    }
+
+    fn filtered_args(self, filters: &[String]) -> Vec<&str> {
+        let mut args = self.args();
+        // Each --new section has its own domain filters.
+        for index in (0..args.len()).rev() {
+            if args[index].starts_with("--filter-l7=") {
+                args.splice(index + 1..index + 1, filters.iter().map(String::as_str));
+            }
+        }
+        args
     }
 
     fn args(self) -> Vec<&'static str> {
@@ -186,7 +197,15 @@ impl Engine {
             Motor::GoodbyeDpi => root.with_file_name("engine").join("goodbyedpi.exe"),
             Motor::Zapret => root.with_file_name("zapret").join("winws2.exe"),
         };
-        Self::start_command(&binary, &profile.args(), profile)
+        let filters = if profile.motor == Motor::Zapret {
+            crate::preferences::Lists::load()
+                .map_err(io::Error::other)?
+                .arguments()
+        } else {
+            Vec::new()
+        };
+        let args = profile.filtered_args(&filters);
+        Self::start_command(&binary, &args, profile)
     }
 
     #[cfg(test)]
@@ -306,7 +325,7 @@ impl Drop for ProcessAttributes {
 }
 
 fn spawn_in_job(binary: &Path, args: &[&str], job: HANDLE) -> io::Result<OwnedHandle> {
-    // All arguments are our fixed profile switches. Keep the executable path separate
+    // Arguments are fixed switches or validated domain lists. Keep the executable path separate
     // and never invoke a command shell or accept an arbitrary command line.
     if args
         .iter()
@@ -566,6 +585,28 @@ mod tests {
             Profile::default(),
             Profile::new(Motor::GoodbyeDpi, Level::Full)
         );
+    }
+
+    #[test]
+    fn lists_apply_to_every_zapret_section_only() {
+        let flags = crate::preferences::Lists::new(true, "example.org", "ads.example.org")
+            .unwrap()
+            .arguments();
+        for level in Level::ALL {
+            let zapret = Profile::new(Motor::Zapret, level);
+            let goodbye = Profile::new(Motor::GoodbyeDpi, level);
+            assert_eq!(goodbye.filtered_args(&flags), goodbye.args());
+            assert_eq!(zapret.filtered_args(&[]), zapret.args());
+            let args = zapret.filtered_args(&flags);
+            for section in args.split(|arg| *arg == "--new") {
+                for flag in &flags {
+                    assert_eq!(
+                        section.iter().filter(|arg| **arg == flag.as_str()).count(),
+                        1
+                    );
+                }
+            }
+        }
     }
 
     #[test]

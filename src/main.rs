@@ -6,11 +6,15 @@ mod address;
 #[cfg(windows)]
 mod controller;
 #[cfg(windows)]
+mod diagnostics;
+#[cfg(windows)]
 mod dns;
 #[cfg(windows)]
 mod engine;
 #[cfg(windows)]
 mod install_update;
+#[cfg(windows)]
+mod preferences;
 #[cfg(windows)]
 mod probe;
 #[cfg(windows)]
