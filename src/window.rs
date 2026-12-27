@@ -451,7 +451,7 @@ fn handle_tray_exit(host_hwnd: HWND) {
     let Some((controller, async_app)) = info else {
         return;
     };
-    let stopped = controller.borrow_mut().shutdown();
+    let stopped = controller.borrow_mut().stop();
     if stopped {
         begin_exit();
         delete_tray(host_hwnd);
@@ -491,7 +491,7 @@ fn cleanup_bridge() {
         return;
     };
     delete_tray(bridge.host_hwnd);
-    let _ = bridge.controller.borrow_mut().shutdown();
+    let _ = bridge.controller.borrow_mut().stop();
     if !bridge.host_hwnd.is_null() {
         unsafe {
             DestroyWindow(bridge.host_hwnd);
@@ -746,7 +746,7 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                         return false;
                     }
                     // If the tray is unavailable, a normal close remains a safe exit.
-                    let stopped = controller_for_close.borrow_mut().shutdown();
+                    let stopped = controller_for_close.borrow_mut().stop();
                     if stopped {
                         begin_exit();
                         post_sync_tray(true);
@@ -904,7 +904,7 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
 
     cleanup_bridge();
     // Ensure the engine/job handle is released even if the GPUI loop exits unexpectedly.
-    let stopped = controller.borrow_mut().shutdown();
+    let stopped = controller.borrow_mut().stop();
     drop(controller);
 
     if let Some(update) = PENDING_UPDATE.with_borrow_mut(Option::take) {

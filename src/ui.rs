@@ -257,7 +257,7 @@ impl Dashboard {
                     let result = task.await;
                     let _ = this.update(cx, |dashboard, cx| {
                         match result {
-                            Ok(prepared) if dashboard.controller.borrow_mut().shutdown() => {
+                            Ok(prepared) if dashboard.controller.borrow_mut().stop() => {
                                 if crate::window::queue_update(prepared) {
                                     cx.quit();
                                 }
@@ -305,13 +305,7 @@ impl Dashboard {
         self.profile_test_status = format!("{} · {} test ediliyor…", motor.name(), host);
         cx.spawn(async move |this, cx| {
             let result = profile_test::run(cx, controller.clone(), url, motor, cancel).await;
-            {
-                let mut ctrl = controller.borrow_mut();
-                ctrl.testing = false;
-                if ctrl.active().is_none() {
-                    ctrl.dns.stop_auto();
-                }
-            }
+            controller.borrow_mut().testing = false;
             let _ = this.update(cx, |dashboard, cx| {
                 dashboard.profile_test_cancel = None;
                 dashboard.profile_test_status = match result {
@@ -878,6 +872,13 @@ impl Render for Dashboard {
             }))
             .child(
                 div()
+                    .w_full()
+                    .h(px(13.))
+                    .flex_shrink_0()
+                    .window_control_area(WindowControlArea::Drag),
+            )
+            .child(
+                div()
                     .id("dashboard-content")
                     .relative()
                     .flex_1()
@@ -885,7 +886,7 @@ impl Render for Dashboard {
                     .flex()
                     .flex_col()
                     .px(px(22.))
-                    .pt(px(13.))
+
                     .pb(px(12.))
                     .gap(px(8.))
                     .child(

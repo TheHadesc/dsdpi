@@ -65,7 +65,7 @@ impl Controller {
             testing: false,
             dns: Default::default(),
         };
-        controller.dns.recover();
+        controller.dns.refresh();
         if let Some(startup) = controller.startup {
             controller.set_level(startup.motor, startup.level);
         }
@@ -141,7 +141,6 @@ impl Controller {
         match Engine::start(profile) {
             Ok(engine) => {
                 self.engine = Some(engine);
-                self.dns.start();
                 self.started = Some(Instant::now());
             }
             Err(error) => {
@@ -186,18 +185,10 @@ impl Controller {
             return false;
         }
         self.engine = None;
-        if !self.testing {
-            self.dns.stop_auto();
-        }
         self.started = None;
         self.error = None;
         self.stop_failed = false;
         true
-    }
-
-    pub fn shutdown(&mut self) -> bool {
-        let stopped = self.stop();
-        stopped && self.dns.shutdown()
     }
 
     pub fn poll(&mut self) -> bool {
