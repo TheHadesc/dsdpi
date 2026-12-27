@@ -230,23 +230,60 @@ fn notify_dashboard() {
         .detach();
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShowAction {
+    Skip,
+    Defer,
+    FirstShow,
+    Restore,
+}
+
+fn show_action(quitting: bool, window_ready: bool, shown_once: bool) -> ShowAction {
+    if quitting {
+        ShowAction::Skip
+    } else if !window_ready {
+        ShowAction::Defer
+    } else if !shown_once {
+        ShowAction::FirstShow
+    } else {
+        ShowAction::Restore
+    }
+}
+
+fn should_show_window_after_tray_loss(
+    quitting: bool,
+    hwnd_ready: bool,
+    visible: bool,
+    iconic: bool,
+) -> bool {
+    !quitting && (!hwnd_ready || !visible || iconic)
+}
+
 fn show_gpui_window() {
     let info = with_bridge(|bridge| {
-        if bridge.quitting {
-            return None;
+        let window_ready = !bridge.gpui_hwnd.is_null() && bridge.window_handle.is_some();
+        match show_action(bridge.quitting, window_ready, bridge.shown_once) {
+            ShowAction::Skip => None,
+            ShowAction::Defer => {
+                bridge.pending_show = true;
+                None
+            }
+            ShowAction::FirstShow => {
+                bridge.shown_once = true;
+                Some((
+                    bridge.gpui_hwnd,
+                    bridge.window_handle,
+                    bridge.async_app.clone(),
+                    true,
+                ))
+            }
+            ShowAction::Restore => Some((
+                bridge.gpui_hwnd,
+                bridge.window_handle,
+                bridge.async_app.clone(),
+                false,
+            )),
         }
-        if bridge.gpui_hwnd.is_null() {
-            bridge.pending_show = true;
-            return None;
-        }
-        let first_show = !bridge.shown_once;
-        bridge.shown_once = true;
-        Some((
-            bridge.gpui_hwnd,
-            bridge.window_handle,
-            bridge.async_app.clone(),
-            first_show,
-        ))
     })
     .flatten();
     let Some((gpui_hwnd, window_handle, async_app, first_show)) = info else {
@@ -257,13 +294,21 @@ fn show_gpui_window() {
         if let (Some(async_app), Some(window_handle)) = (async_app, window_handle) {
             async_app
                 .spawn(async move |cx| {
-                    let _ = window_handle.update(cx, |_, window, _| {
-                        window.activate_window();
-                    });
-                    // Ensure the previously hidden startup window is visible on first restore.
-                    unsafe {
-                        ShowWindow(gpui_hwnd, SW_RESTORE);
-                        SetForegroundWindow(gpui_hwnd);
+                    if !accepting_actions() {
+                        return;
+                    }
+                    if window_handle
+                        .update(cx, |_, window, _| {
+                            window.activate_window();
+                        })
+                        .is_ok()
+                        && accepting_actions()
+                    {
+                        // Ensure the previously hidden startup window is visible on first restore.
+                        unsafe {
+                            ShowWindow(gpui_hwnd, SW_RESTORE);
+                            SetForegroundWindow(gpui_hwnd);
+                        }
                     }
                 })
                 .detach();
@@ -303,7 +348,8 @@ pub fn request_window_close() {
 
 fn handle_hide_window(close_requested: bool) {
     let (tray, gpui_hwnd) =
-        with_bridge(|bridge| (bridge.tray, bridge.gpui_hwnd)).unwrap_or((false, null_mut()));
+        with_bridge(|bridge| (!bridge.quitting && bridge.tray, bridge.gpui_hwnd))
+            .unwrap_or((false, null_mut()));
     if tray
         && !gpui_hwnd.is_null()
         && unsafe {
@@ -318,15 +364,19 @@ fn handle_hide_window(close_requested: bool) {
 
 fn sync_tray_tip(host_hwnd: HWND, force: bool) {
     let info = with_bridge(|bridge| {
+        if bridge.quitting {
+            return None;
+        }
         let tip = tray_tip(&bridge.controller.borrow());
-        (
+        Some((
             bridge.tray,
             bridge.tray_icon,
             bridge.gpui_hwnd,
             tip,
             bridge.last_tip.clone(),
-        )
-    });
+        ))
+    })
+    .flatten();
     let Some((tray, icon, gpui_hwnd, tip, last_tip)) = info else {
         return;
     };
@@ -345,18 +395,27 @@ fn sync_tray_tip(host_hwnd: HWND, force: bool) {
     let restored = add_tray(host_hwnd, icon);
     let _ = with_bridge(|bridge| {
         bridge.tray = restored;
-        if !restored {
-            bridge.last_tip.clear();
-        }
+        bridge.last_tip.clear();
     });
     if restored {
         if set_tray_tip(host_hwnd, &tip) {
             let _ = with_bridge(|bridge| bridge.last_tip = tip);
         }
-    } else if !gpui_hwnd.is_null()
-        && unsafe { IsWindowVisible(gpui_hwnd) == 0 || IsIconic(gpui_hwnd) != 0 }
-    {
-        show_gpui_window();
+    } else {
+        let (hwnd_ready, visible, iconic) = if gpui_hwnd.is_null() {
+            (false, false, false)
+        } else {
+            unsafe {
+                (
+                    true,
+                    IsWindowVisible(gpui_hwnd) != 0,
+                    IsIconic(gpui_hwnd) != 0,
+                )
+            }
+        };
+        if should_show_window_after_tray_loss(!accepting_actions(), hwnd_ready, visible, iconic) {
+            show_gpui_window();
+        }
     }
 }
 
@@ -379,9 +438,12 @@ fn handle_taskbar_created(host_hwnd: HWND) {
 
 fn tray_menu(host_hwnd: HWND) {
     let label = with_bridge(|bridge| {
+        if bridge.quitting {
+            return None;
+        }
         let ctrl = bridge.controller.borrow();
         if ctrl.testing {
-            return ("Profil testi sürüyor".into(), MF_GRAYED);
+            return Some(("Profil testi sürüyor".into(), MF_GRAYED));
         }
         let label = match ctrl.active_profile() {
             Some(profile) => format!("{} · {} durdur", profile.motor.name(), profile.level.name()),
@@ -390,8 +452,9 @@ fn tray_menu(host_hwnd: HWND) {
                 format!("{} · {} başlat", profile.motor.name(), profile.level.name())
             }
         };
-        (label, 0)
-    });
+        Some((label, 0))
+    })
+    .flatten();
     let Some((label, flags)) = label else {
         return;
     };
@@ -584,6 +647,7 @@ unsafe extern "system" fn host_window_proc(
                 WM_RBUTTONUP | WM_CONTEXTMENU => tray_menu(window),
                 _ => (),
             },
+            WM_CLOSE => handle_tray_exit(window),
             WM_QUERYENDSESSION => return 1,
             WM_ENDSESSION => {
                 if w != 0 {
@@ -592,6 +656,13 @@ unsafe extern "system" fn host_window_proc(
             }
             WM_DESTROY => {
                 delete_tray(window);
+                let _ = with_bridge(|bridge| {
+                    if bridge.host_hwnd == window {
+                        bridge.host_hwnd = null_mut();
+                        bridge.tray = false;
+                        bridge.last_tip.clear();
+                    }
+                });
             }
             other => {
                 let taskbar = with_bridge(|bridge| bridge.taskbar_created).unwrap_or(0);
@@ -730,7 +801,7 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                 let controller_for_close = controller_for_window.clone();
                 let dashboard_for_close = weak_dashboard.clone();
                 window.on_window_should_close(cx, move |_window, cx| {
-                    if with_bridge(|bridge| bridge.quitting).unwrap_or(false) {
+                    if with_bridge(|bridge| bridge.quitting).unwrap_or(true) {
                         return true;
                     }
                     // Keep the GPUI window and engine alive while the tray can restore it.
@@ -749,7 +820,6 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                     let stopped = controller_for_close.borrow_mut().stop();
                     if stopped {
                         begin_exit();
-                        post_sync_tray(true);
                         true
                     } else {
                         if let Some(dashboard) = dashboard_for_close.upgrade() {
@@ -865,13 +935,16 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                     cx.background_executor().timer(POLL_INTERVAL).await;
                     let Some((controller, dashboard, host_hwnd, last_tip)) =
                         with_bridge(|bridge| {
-                            (
-                                bridge.controller.clone(),
-                                bridge.dashboard.clone(),
-                                bridge.host_hwnd,
-                                bridge.last_tip.clone(),
-                            )
+                            (!bridge.quitting).then(|| {
+                                (
+                                    bridge.controller.clone(),
+                                    bridge.dashboard.clone(),
+                                    bridge.host_hwnd,
+                                    bridge.last_tip.clone(),
+                                )
+                            })
                         })
+                        .flatten()
                     else {
                         break;
                     };
@@ -934,5 +1007,62 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                 MB_OK | MB_ICONERROR,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_tip_nul_terminates_and_truncates_safely() {
+        let mut buf = [0xFFFFu16; 8];
+        write_tip(&mut buf, "DSDPİ");
+        assert_eq!(
+            &buf[..6],
+            &[
+                b'D' as u16,
+                b'S' as u16,
+                b'D' as u16,
+                b'P' as u16,
+                'İ' as u16,
+                0
+            ]
+        );
+
+        let mut small = [0xFFFFu16; 4];
+        write_tip(&mut small, "DSDPİ · Bağlantı");
+        assert_eq!(small, [b'D' as u16, b'S' as u16, b'D' as u16, 0]);
+
+        let mut empty = [];
+        write_tip(&mut empty, "DSDPİ");
+    }
+
+    #[test]
+    fn show_action_defers_until_window_handle_and_hwnd_are_ready() {
+        assert_eq!(show_action(true, true, false), ShowAction::Skip);
+        assert_eq!(show_action(true, false, false), ShowAction::Skip);
+        assert_eq!(show_action(false, false, false), ShowAction::Defer);
+        assert_eq!(show_action(false, false, true), ShowAction::Defer);
+        assert_eq!(show_action(false, true, false), ShowAction::FirstShow);
+        assert_eq!(show_action(false, true, true), ShowAction::Restore);
+    }
+
+    #[test]
+    fn tray_loss_recovery_shows_hidden_iconic_or_unready_windows_only_while_running() {
+        assert!(should_show_window_after_tray_loss(
+            false, false, false, false
+        ));
+        assert!(should_show_window_after_tray_loss(
+            false, true, false, false
+        ));
+        assert!(should_show_window_after_tray_loss(false, true, true, true));
+        assert!(!should_show_window_after_tray_loss(
+            false, true, true, false
+        ));
+        assert!(!should_show_window_after_tray_loss(
+            true, false, false, false
+        ));
+        assert!(!should_show_window_after_tray_loss(true, true, false, true));
     }
 }

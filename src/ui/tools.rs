@@ -45,12 +45,12 @@ impl Tools {
             message = err;
             Working::default()
         });
-        let include_focus = cx.focus_handle().tab_index(25).tab_stop(true);
-        let exclude_focus = cx.focus_handle().tab_index(26).tab_stop(true);
+        let include_focus = cx.focus_handle().tab_index(11).tab_stop(true);
+        let exclude_focus = cx.focus_handle().tab_index(12).tab_stop(true);
         Self {
             page: Page::Home,
-            focus: (15..=24)
-                .chain(27..=31)
+            focus: [1, 4, 5, 6, 10, 11, 10, 11, 12, 13, 14, 15, 16, 10, 13]
+                .into_iter()
                 .map(|i| cx.focus_handle().tab_index(i).tab_stop(true))
                 .collect(),
             working,
@@ -97,10 +97,10 @@ impl Dashboard {
             .cursor_pointer()
             .hover(|s| s.border_color(rgb(FOCUS)))
             .focus_visible(|s| s.border_color(rgb(FOCUS)))
-            .on_click(cx.listener(move |this, _, _, cx| this.tool_action(action, cx)))
-            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| this.tool_action(action, window, cx)))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if is_activate_key(event) {
-                    this.tool_action(action, cx);
+                    this.tool_action(action, window, cx);
                     cx.stop_propagation();
                 }
             }))
@@ -116,22 +116,58 @@ impl Dashboard {
         self.tool_button(0, label, Action::Page(page), false, cx)
     }
 
-    fn tool_action(&mut self, action: Action, cx: &mut Context<Self>) {
+    pub(super) fn current_test_status(&self) -> String {
+        format_test_status(
+            &self.profile_test_status,
+            self.tools.progress.as_ref().map(|p| p.get()),
+            self.profile_test_cancel.as_ref().is_some_and(|c| c.get()),
+        )
+    }
+
+    fn tool_action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         if !crate::window::accepting_actions() {
             return;
         }
         match action {
             Action::Page(page) => {
-                if self.tools.page != page {
+                let previous = self.tools.page;
+                if previous != page {
                     self.tools.message.clear();
+                    self.tools.page = page;
+                    if previous == Page::Home {
+                        self.hovering_action = false;
+                        self.hovering_switch = false;
+                        self.hovering_tab = [false; 2];
+                    }
+                    let keep_focus = self.tools.focus[0].is_focused(window)
+                        || self.caption_focus.iter().any(|f| f.is_focused(window))
+                        || (previous != Page::Home
+                            && page != Page::Home
+                            && self.tools.focus[1..=3].iter().any(|f| f.is_focused(window)));
+                    if !keep_focus {
+                        let target = match page {
+                            Page::Home => self.selected_motor_focus(),
+                            Page::Tests => &self.tools.focus[1],
+                            Page::Saved => &self.tools.focus[2],
+                            Page::Sites => &self.tools.focus[3],
+                        };
+                        window.focus(target, cx);
+                    }
                 }
-                self.tools.page = page;
             }
-            Action::Scan if self.profile_test_cancel.is_some() => self.profile_test_action(cx),
+            Action::Scan if self.profile_test_cancel.is_some() => {
+                self.profile_test_action(window, cx)
+            }
             _ if self.controller.borrow().testing || self.tools.busy => return,
             Action::Scan | Action::Diagnose => self.run_tool(matches!(action, Action::Scan), cx),
             Action::Toggle => {
                 self.tools.draft_enabled = !self.tools.draft_enabled;
+                if !self.tools.draft_enabled
+                    && (self.tools.include.read(cx).focus.is_focused(window)
+                        || self.tools.exclude.read(cx).focus.is_focused(window))
+                {
+                    window.focus(&self.tools.focus[13], cx);
+                }
                 self.tools.message = "Değişikliği uygulamak için kaydedin.".into();
             }
             Action::Save => {
@@ -149,23 +185,48 @@ impl Dashboard {
                             enabled: false,
                             ..self.tools.lists.clone()
                         })
-                    }
-                    .and_then(|lists| {
+                    };
+                    self.tools.message = match result.and_then(|lists| {
                         lists.save()?;
-                        self.tools.lists = lists;
-                        self.tools.load_error.clear();
-                        Ok("Site ayarları kaydedildi.".to_owned())
-                    });
-                    self.tools.message = result.unwrap_or_else(|err| err);
+                        Ok(lists)
+                    }) {
+                        Ok(lists) => {
+                            if lists.enabled {
+                                let include = lists.include.clone();
+                                let exclude = lists.exclude.clone();
+                                self.tools.include.update(cx, |addr, cx| {
+                                    addr.set_text(&include);
+                                    cx.notify();
+                                });
+                                self.tools.exclude.update(cx, |addr, cx| {
+                                    addr.set_text(&exclude);
+                                    cx.notify();
+                                });
+                            }
+                            self.tools.lists = lists;
+                            self.tools.load_error.clear();
+                            SITES_SAVED.to_owned()
+                        }
+                        Err(err) => err,
+                    };
                 }
             }
-            Action::Clear => {
-                self.tools.message = self.tools.working.clear().err().unwrap_or_default();
-            }
+            Action::Clear => match self.tools.working.clear() {
+                Ok(()) => {
+                    self.tools.message.clear();
+                    if self.tools.focus[6..=12]
+                        .iter()
+                        .any(|f| f.is_focused(window))
+                    {
+                        window.focus(&self.tools.focus[2], cx);
+                    }
+                }
+                Err(err) => self.tools.message = err,
+            },
             Action::Select(profile) => {
                 self.recommended = Some(profile);
-                self.select_recommendation(cx);
                 self.tools.page = Page::Home;
+                self.select_recommendation(window, cx);
             }
         }
         cx.notify();
@@ -175,6 +236,7 @@ impl Dashboard {
         if matches!(self.update_status, UpdateStatus::Downloading) {
             return;
         }
+        self.recommended = None;
         let url = match probe::target(&self.profile_address.read(cx).text) {
             Ok(url) => url,
             Err(err) => {
@@ -187,7 +249,6 @@ impl Dashboard {
             .unwrap_or_default()
             .trim_end_matches('.')
             .to_owned();
-        self.recommended = None;
         if !scan {
             self.tools.busy = true;
             self.profile_test_status =
@@ -290,8 +351,8 @@ impl Dashboard {
         let mut body = panel()
             .flex()
             .flex_col()
-            .p(px(18.))
-            .gap(px(12.))
+            .p(px(16.))
+            .gap(px(10.))
             .text_size(px(13.))
             .line_height(px(19.));
         let title = |text: &'static str| {
@@ -304,14 +365,7 @@ impl Dashboard {
         let hint = |text: &'static str| div().text_color(rgb(MUTED_HEX)).child(text);
         match page {
             Page::Tests => {
-                let mut status = self.profile_test_status.clone();
-                if let Some(progress) = &self.tools.progress {
-                    if progress.get() > 0
-                        && !self.profile_test_cancel.as_ref().is_some_and(|c| c.get())
-                    {
-                        status = format!("Blockcheck · {}/6 profil deneniyor…", progress.get());
-                    }
-                }
+                let status = self.current_test_status();
                 body = body.child(title("Bağlantı testleri"))
                     .child(self.profile_address.clone())
                     .child(self.tool_button(4, "DNS müdahalesini kontrol et", Action::Diagnose, false, cx))
@@ -388,16 +442,74 @@ impl Dashboard {
             body = body.child(
                 div()
                     .text_color(rgb(RED_HEX))
+                    .line_clamp(2)
                     .child(self.tools.load_error.clone()),
             );
         }
-        if page != Page::Tests && !self.tools.message.is_empty() {
-            body = body.child(
-                div()
-                    .text_color(rgb(FOCUS))
-                    .child(self.tools.message.clone()),
-            );
+        let message = if page == Page::Sites
+            && (self.tools.message.is_empty() || self.tools.message == SITES_SAVED)
+            && sites_unsaved(
+                &self.tools.lists,
+                self.tools.draft_enabled,
+                &self.tools.include.read(cx).text,
+                &self.tools.exclude.read(cx).text,
+            ) {
+            "Kaydedilmemiş değişiklikler var.".to_owned()
+        } else {
+            self.tools.message.clone()
+        };
+        if page != Page::Tests && !message.is_empty() {
+            body = body.child(div().text_color(rgb(FOCUS)).line_clamp(2).child(message));
         }
-        div().flex().flex_col().gap(px(14.)).child(tabs).child(body)
+        div().flex().flex_col().gap(px(12.)).child(tabs).child(body)
+    }
+}
+
+pub(super) fn format_test_status(base: &str, progress: Option<usize>, cancelling: bool) -> String {
+    if let Some(step) = progress {
+        if step > 0 && !cancelling {
+            return format!("Blockcheck · {step}/6 profil deneniyor…");
+        }
+    }
+    base.to_owned()
+}
+
+const SITES_SAVED: &str = "Site ayarları kaydedildi.";
+
+fn sites_unsaved(lists: &Lists, draft_enabled: bool, include: &str, exclude: &str) -> bool {
+    draft_enabled != lists.enabled
+        || (draft_enabled && (include != lists.include || exclude != lists.exclude))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{format_test_status, sites_unsaved};
+    use crate::preferences::Lists;
+
+    #[test]
+    fn test_status_shows_blockcheck_progress_until_cancelled() {
+        assert_eq!(
+            format_test_status("Başlangıç", Some(3), false),
+            "Blockcheck · 3/6 profil deneniyor…"
+        );
+        assert_eq!(
+            format_test_status("Profil testi durduruluyor…", Some(3), true),
+            "Profil testi durduruluyor…"
+        );
+        assert_eq!(format_test_status("Hazır", Some(0), false), "Hazır");
+    }
+
+    #[test]
+    fn sites_unsaved_detects_toggle_and_domain_edits() {
+        let disabled = Lists::default();
+        assert!(!sites_unsaved(&disabled, false, "", ""));
+        assert!(!sites_unsaved(&disabled, false, "ornek.com", ""));
+        assert!(sites_unsaved(&disabled, true, "", ""));
+
+        let enabled = Lists::new(true, "ornek.com", "ads.ornek.com").unwrap();
+        assert!(!sites_unsaved(&enabled, true, "ornek.com", "ads.ornek.com"));
+        assert!(sites_unsaved(&enabled, true, "site.org", "ads.ornek.com"));
+        assert!(sites_unsaved(&enabled, true, "ornek.com", ""));
+        assert!(sites_unsaved(&enabled, false, "ornek.com", "ads.ornek.com"));
     }
 }

@@ -19,7 +19,10 @@ pub fn target(input: &str) -> Result<Url, String> {
         return Err("Adres boşluk veya kontrol karakteri içeremez.".to_owned());
     }
 
-    let url = if raw.contains("://") {
+    let url = if raw
+        .split_once("://")
+        .is_some_and(|(scheme, _)| !scheme.contains(['/', '?', '#']))
+    {
         Url::parse(raw).map_err(|_| "Geçerli bir HTTPS adresi girin.".to_owned())?
     } else {
         if raw.starts_with('/') || raw.starts_with('\\') {
@@ -199,6 +202,16 @@ mod tests {
 
         let fqdn = target("https://example.com./").expect("FQDN trailing dot");
         assert_eq!(fqdn.host_str(), Some("example.com."));
+    }
+
+    #[test]
+    fn nested_url_does_not_override_the_probe_target() {
+        let url = target("example.com/login?next=https://other.org").unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://example.com/login?next=https://other.org"
+        );
+        assert!(target("http://example.com/?next=https://other.org").is_err());
     }
 
     #[test]

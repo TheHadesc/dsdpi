@@ -67,7 +67,9 @@ async fn try_profiles(
         }
         let profile = Profile::new(motor, level);
         backend.start_profile(profile);
-        backend.wait_startup().await;
+        if backend.active_profile() == Some(profile) {
+            backend.wait_startup().await;
+        }
         if backend_interrupted(backend, cancel) {
             return Ok(Outcome::Cancelled);
         }
@@ -88,6 +90,39 @@ async fn try_profiles(
     })
 }
 
+async fn run_with<B: Backend>(
+    backend: &B,
+    motor: Motor,
+    cancel: Rc<Cell<bool>>,
+) -> Result<Outcome, String> {
+    if backend_interrupted(backend, &cancel) {
+        return Ok(Outcome::Cancelled);
+    }
+    let previous = backend.active_profile();
+    if previous.is_some() && !backend.stop() {
+        return Err("Mevcut motor durdurulamadı.".into());
+    }
+
+    let result = try_profiles(backend, motor, &cancel).await;
+    if !backend.accepting_actions() {
+        let _ = backend.stop();
+        return Ok(Outcome::Cancelled);
+    }
+    if backend.stop_failed() || !backend.stop() {
+        return Err("Test motoru durdurulamadı. Önceki bağlantı geri yüklenemedi.".into());
+    }
+    if let Some(previous) = previous {
+        backend.start_profile(previous);
+        if !backend.profile_running(previous) {
+            return Err("Önceki bağlantı yeniden başlatılamadı.".into());
+        }
+    }
+    if backend_interrupted(backend, &cancel) {
+        return Ok(Outcome::Cancelled);
+    }
+    result
+}
+
 pub async fn run(
     cx: &AsyncApp,
     controller: Rc<RefCell<Controller>>,
@@ -100,29 +135,7 @@ pub async fn run(
         controller: &controller,
         url: &url,
     };
-    if backend_interrupted(&backend, &cancel) {
-        return Ok(Outcome::Cancelled);
-    }
-    let previous = controller.borrow().active_profile();
-    if previous.is_some() && !controller.borrow_mut().stop() {
-        return Err("Mevcut motor durdurulamadı.".into());
-    }
-
-    let result = try_profiles(&backend, motor, &cancel).await;
-    if !window::accepting_actions() {
-        return Ok(Outcome::Cancelled);
-    }
-    let mut controller = controller.borrow_mut();
-    if controller.stop_failed || !controller.stop() {
-        return Err("Test motoru durdurulamadı. Önceki bağlantı geri yüklenemedi.".into());
-    }
-    if let Some(previous) = previous {
-        controller.start_profile(previous);
-        if !controller.profile_running(previous) {
-            return Err("Önceki bağlantı yeniden başlatılamadı.".into());
-        }
-    }
-    result
+    run_with(&backend, motor, cancel).await
 }
 
 trait Backend {
@@ -257,13 +270,15 @@ async fn scan_blockcheck<B: Backend>(
             continue;
         }
 
-        tested_any = true;
         let reachable = verify_profile_reachable(backend, profile, cancel, VERIFY_PROBES).await?;
         if backend_interrupted(backend, cancel) {
             return Err(CANCELLED_MESSAGE.into());
         }
-        if reachable {
-            working.push(profile);
+        if backend.profile_running(profile) {
+            tested_any = true;
+            if reachable {
+                working.push(profile);
+            }
         }
         if !backend.stop() {
             return Err("Test motoru durdurulamadı.".into());
@@ -722,5 +737,57 @@ mod tests {
         let result = block_on(blockcheck_with(&backend, cancel, progress.clone()));
         assert_eq!(result, Err("Önceki bağlantı yeniden başlatılamadı.".into()));
         assert_eq!(backend.state.borrow().active, None);
+    }
+
+    #[test]
+    fn run_stops_active_test_engine_without_restarting_previous_when_app_is_quitting() {
+        let previous = Profile::new(Motor::Zapret, Level::Full);
+        let cancel = Rc::new(Cell::new(false));
+        let progress = Rc::new(Cell::new(0));
+        let backend = FakeBackend::new(Some(previous), progress);
+
+        backend.set_probes(None, [false]);
+        let accepting = backend.accepting.clone();
+        backend.state.borrow_mut().on_wait = Some((
+            Profile::new(Motor::GoodbyeDpi, Level::Light),
+            Box::new(move || accepting.set(false)),
+        ));
+
+        let result = block_on(run_with(&backend, Motor::GoodbyeDpi, cancel));
+        assert!(matches!(result, Ok(Outcome::Cancelled)));
+
+        let state = backend.state.borrow();
+        assert_eq!(
+            state.started_profiles,
+            vec![Profile::new(Motor::GoodbyeDpi, Level::Light)]
+        );
+        assert_eq!(state.active, None);
+    }
+
+    #[test]
+    fn blockcheck_returns_err_when_every_profile_crashes_during_probe() {
+        let previous = Profile::new(Motor::Zapret, Level::Balanced);
+        let cancel = Rc::new(Cell::new(false));
+        let progress = Rc::new(Cell::new(0));
+        let backend = FakeBackend::new(Some(previous), progress.clone());
+
+        backend.set_probes(None, [false]);
+        {
+            let mut state = backend.state.borrow_mut();
+            for profile in ALL_PROFILES {
+                state.crash_after_probes.push((profile, 1));
+            }
+        }
+        for profile in ALL_PROFILES {
+            backend.set_probes(Some(profile), [true; VERIFY_PROBES]);
+        }
+
+        let result = block_on(blockcheck_with(&backend, cancel, progress.clone()));
+        assert!(result.is_err());
+        assert_eq!(progress.get(), 6);
+
+        let state = backend.state.borrow();
+        assert_eq!(state.active, Some(previous));
+        assert!(state.running);
     }
 }

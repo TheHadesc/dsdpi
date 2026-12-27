@@ -161,17 +161,18 @@ impl Dashboard {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let goodbye_tab_focus = cx.focus_handle().tab_index(1).tab_stop(true);
-        let zapret_tab_focus = cx.focus_handle().tab_index(2).tab_stop(true);
+        let goodbye_tab_focus = cx.focus_handle().tab_index(4).tab_stop(true);
+        let zapret_tab_focus = cx.focus_handle().tab_index(5).tab_stop(true);
         let profile_focus =
-            [3, 4, 5].map(|index| cx.focus_handle().tab_index(index).tab_stop(true));
-        let address_focus = cx.focus_handle().tab_index(6).tab_stop(true);
+            [6, 7, 8].map(|index| cx.focus_handle().tab_index(index).tab_stop(true));
+        let address_focus = cx.focus_handle().tab_index(9).tab_stop(true);
         let profile_address = cx.new(|_| Address::new(address_focus));
-        let profile_test_focus = cx.focus_handle().tab_index(7).tab_stop(true);
-        let recommendation_focus = cx.focus_handle().tab_index(8).tab_stop(true);
-        let primary_focus = cx.focus_handle().tab_index(9).tab_stop(true);
-        let startup_focus = cx.focus_handle().tab_index(10).tab_stop(true);
-        let update_focus = cx.focus_handle().tab_index(11).tab_stop(true);
+        let profile_test_focus = cx.focus_handle().tab_index(10).tab_stop(true);
+        let recommendation_focus = cx.focus_handle().tab_index(11).tab_stop(true);
+        let startup_focus = cx.focus_handle().tab_index(12).tab_stop(true);
+        let dns_focus = cx.focus_handle().tab_index(13).tab_stop(true);
+        let update_focus = cx.focus_handle().tab_index(14).tab_stop(true);
+        let primary_focus = cx.focus_handle().tab_index(15).tab_stop(true);
         let selected = controller.borrow().selected;
         let startup = controller.borrow().startup == Some(controller.borrow().selected_profile());
         window.focus(
@@ -201,8 +202,8 @@ impl Dashboard {
             profile_focus,
             primary_focus,
             startup_focus,
-            dns_focus: cx.focus_handle().tab_index(14).tab_stop(true),
-            caption_focus: [12, 13].map(|index| cx.focus_handle().tab_index(index).tab_stop(true)),
+            dns_focus,
+            caption_focus: [2, 3].map(|index| cx.focus_handle().tab_index(index).tab_stop(true)),
             update_focus,
             profile_test_focus,
             recommendation_focus,
@@ -245,7 +246,7 @@ impl Dashboard {
         cx.notify();
     }
 
-    fn update_action(&mut self, cx: &mut Context<Self>) {
+    fn update_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !crate::window::accepting_actions() || self.controller.borrow().testing {
             return;
         }
@@ -253,6 +254,9 @@ impl Dashboard {
             UpdateStatus::Available(release) => {
                 let release = release.clone();
                 self.update_status = UpdateStatus::Downloading;
+                if self.update_focus.is_focused(window) {
+                    window.focus(&self.primary_focus, cx);
+                }
                 let task = cx.background_executor().spawn(async move {
                     let bytes = update::download(&release)?;
                     PreparedUpdate::prepare(&bytes).map_err(|error| error.to_string())
@@ -279,12 +283,17 @@ impl Dashboard {
                 .detach();
                 cx.notify();
             }
-            UpdateStatus::Current | UpdateStatus::Failed(_) => self.check_updates(cx),
+            UpdateStatus::Current | UpdateStatus::Failed(_) => {
+                if self.update_focus.is_focused(window) {
+                    window.focus(&self.primary_focus, cx);
+                }
+                self.check_updates(cx);
+            }
             UpdateStatus::Checking | UpdateStatus::Downloading => (),
         }
     }
 
-    fn start_profile_test(&mut self, cx: &mut Context<Self>) {
+    fn start_profile_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.tools.busy {
             return;
         }
@@ -295,6 +304,9 @@ impl Dashboard {
             return;
         }
         self.recommended = None;
+        if self.recommendation_focus.is_focused(window) {
+            window.focus(&self.profile_test_focus, cx);
+        }
         let url = match probe::target(&self.profile_address.read(cx).text) {
             Ok(url) => url,
             Err(error) => {
@@ -351,7 +363,7 @@ impl Dashboard {
         cx.notify();
     }
 
-    fn profile_test_action(&mut self, cx: &mut Context<Self>) {
+    fn profile_test_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !crate::window::accepting_actions() {
             return;
         }
@@ -359,20 +371,38 @@ impl Dashboard {
             cancel.set(true);
             self.profile_test_status = "Profil testi durduruluyor…".into();
         } else {
-            self.start_profile_test(cx);
+            self.start_profile_test(window, cx);
         }
         cx.notify();
     }
 
-    fn select_recommendation(&mut self, cx: &mut Context<Self>) {
+    fn select_recommendation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::window::accepting_actions() || self.controller.borrow().testing {
+            return;
+        }
         if let Some(profile) = self.recommended.take() {
-            let mut controller = self.controller.borrow_mut();
-            controller.select(profile.motor);
-            controller.select_level(profile.level);
-            self.profile_test_status =
-                "Profil seçildi. Bağlantı düğmesiyle uygulayabilirsiniz.".into();
+            let active = {
+                let mut controller = self.controller.borrow_mut();
+                controller.select(profile.motor);
+                controller.select_level(profile.level);
+                controller.active_profile() == Some(profile)
+            };
+            self.profile_test_status = recommendation_status(active).into();
+            window.focus(&self.primary_focus, cx);
         }
         cx.notify();
+    }
+
+    fn motor_focus(&self, motor: Motor) -> &FocusHandle {
+        match motor {
+            Motor::GoodbyeDpi => &self.goodbye_tab_focus,
+            Motor::Zapret => &self.zapret_tab_focus,
+        }
+    }
+
+    fn selected_motor_focus(&self) -> &FocusHandle {
+        let selected = self.controller.borrow().selected;
+        self.motor_focus(selected)
     }
 
     fn window_controls(&self) -> impl IntoElement {
@@ -447,10 +477,11 @@ impl Dashboard {
         } else {
             "Uygun profili bul"
         };
-        let status = if self.profile_test_status.is_empty() {
+        let current = self.current_test_status();
+        let status = if current.is_empty() {
             "Test sırasında bağlantı kısa süreli kesilebilir.".to_owned()
         } else {
-            self.profile_test_status.clone()
+            current
         };
         div()
             .flex()
@@ -470,7 +501,7 @@ impl Dashboard {
                                     && is_activate_key(event)
                                     && this.profile_address.read(cx).focus.is_focused(window)
                                 {
-                                    this.start_profile_test(cx);
+                                    this.start_profile_test(window, cx);
                                     cx.stop_propagation();
                                 }
                             }))
@@ -498,10 +529,12 @@ impl Dashboard {
                             .cursor_pointer()
                             .hover(|style| style.bg(rgb(0xeb9072)))
                             .focus_visible(|style| style.border_color(rgb(FOCUS)))
-                            .on_click(cx.listener(|this, _, _, cx| this.profile_test_action(cx)))
-                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.profile_test_action(window, cx)
+                            }))
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                                 if is_activate_key(event) {
-                                    this.profile_test_action(cx);
+                                    this.profile_test_action(window, cx);
                                     cx.stop_propagation();
                                 }
                             }))
@@ -541,15 +574,17 @@ impl Dashboard {
                                 .text_size(px(12.))
                                 .text_color(rgb(ACCENT))
                                 .focus_visible(|style| style.border_color(rgb(FOCUS)))
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.select_recommendation(cx)),
-                                )
-                                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                                    if is_activate_key(event) {
-                                        this.select_recommendation(cx);
-                                        cx.stop_propagation();
-                                    }
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.select_recommendation(window, cx)
                                 }))
+                                .on_key_down(cx.listener(
+                                    |this, event: &KeyDownEvent, window, cx| {
+                                        if is_activate_key(event) {
+                                            this.select_recommendation(window, cx);
+                                            cx.stop_propagation();
+                                        }
+                                    },
+                                ))
                                 .child("Profili seç"),
                         )
                     }),
@@ -589,6 +624,7 @@ impl Dashboard {
             .px(px(8.))
             .child(
                 div()
+                    .min_w_0()
                     .flex_1()
                     .flex()
                     .flex_col()
@@ -639,10 +675,10 @@ impl Dashboard {
                         .cursor_pointer()
                         .hover(|style| style.bg(rgb(0xeb9072)))
                         .focus_visible(|style| style.border_color(rgb(FOCUS)))
-                        .on_click(cx.listener(|this, _, _, cx| this.update_action(cx)))
-                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| this.update_action(window, cx)))
+                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                             if is_activate_key(event) {
-                                this.update_action(cx);
+                                this.update_action(window, cx);
                                 cx.stop_propagation();
                             }
                         }))
@@ -652,11 +688,17 @@ impl Dashboard {
     }
 
     fn select_motor(&mut self, motor: Motor, cx: &mut Context<Self>) {
+        if !crate::window::accepting_actions() {
+            return;
+        }
         self.controller.borrow_mut().select(motor);
         cx.notify();
     }
 
     fn select_level(&mut self, level: Level, cx: &mut Context<Self>) {
+        if !crate::window::accepting_actions() {
+            return;
+        }
         self.controller.borrow_mut().select_level(level);
         cx.notify();
     }
@@ -699,9 +741,13 @@ impl Dashboard {
                     .active(|style| style.bg(rgba(0xffffff1c)))
                     .focus_visible(|style| style.border_color(rgb(FOCUS)))
                     .on_click(cx.listener(move |this, _, _, cx| this.select_level(level, cx)))
-                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                         if is_activate_key(event) {
                             this.select_level(level, cx);
+                            cx.stop_propagation();
+                        } else if let Some(next) = arrow_tab_index(index, Level::ALL.len(), event) {
+                            this.select_level(Level::ALL[next], cx);
+                            window.focus(&this.profile_focus[next], cx);
                             cx.stop_propagation();
                         }
                     }))
@@ -748,6 +794,9 @@ impl Dashboard {
     }
 
     fn toggle_dns(&mut self, cx: &mut Context<Self>) {
+        if self.tools.busy {
+            return;
+        }
         let mut ctrl = self.controller.borrow_mut();
         if crate::window::accepting_actions() && !ctrl.testing && !ctrl.dns.pending() {
             ctrl.dns.toggle();
@@ -816,9 +865,17 @@ impl Dashboard {
                 cx.notify();
             }))
             .on_click(cx.listener(move |this, _, _, cx| this.select_motor(motor, cx)))
-            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if is_activate_key(event) {
                     this.select_motor(motor, cx);
+                    cx.stop_propagation();
+                } else if arrow_tab_index(index, 2, event).is_some() {
+                    let other = match motor {
+                        Motor::GoodbyeDpi => Motor::Zapret,
+                        Motor::Zapret => Motor::GoodbyeDpi,
+                    };
+                    this.select_motor(other, cx);
+                    window.focus(this.motor_focus(other), cx);
                     cx.stop_propagation();
                 }
             }))
@@ -841,6 +898,7 @@ impl Render for Dashboard {
                 selected: controller.selected_profile(),
                 active: controller.active_profile(),
                 starting: controller.started.is_some(),
+                testing: controller.testing,
                 startup: controller.startup,
                 error: controller.error.clone(),
                 stop_failed: controller.stop_failed,
@@ -864,7 +922,9 @@ impl Render for Dashboard {
             reduced,
             &mut animating,
         );
-        let glow = self.power_glow.read(running, now, reduced, &mut animating);
+        let glow = self
+            .power_glow
+            .read(running || snapshot.testing, now, reduced, &mut animating);
         let switch = self
             .startup_slide
             .read(startup_on, now, reduced, &mut animating);
@@ -918,7 +978,7 @@ impl Render for Dashboard {
             .child(
                 div()
                     .w_full()
-                    .h(px(13.))
+                    .h(px(10.))
                     .flex_shrink_0()
                     .window_control_area(WindowControlArea::Drag),
             )
@@ -931,9 +991,8 @@ impl Render for Dashboard {
                     .flex()
                     .flex_col()
                     .px(px(22.))
-
-                    .pb(px(12.))
-                    .gap(px(8.))
+                    .pb(px(10.))
+                    .gap(px(6.))
                     .child(
                         div()
                             .flex()
@@ -942,6 +1001,7 @@ impl Render for Dashboard {
                             .flex_shrink_0()
                             .child(
                                 div()
+                                    .min_w_0()
                                     .flex_1()
                                     .window_control_area(WindowControlArea::Drag)
                                     .flex()
@@ -1052,10 +1112,10 @@ impl Render for Dashboard {
                     .child(
                         panel()
                             .w_full()
-                            .p(px(15.))
+                            .p(px(13.))
                             .flex()
                             .flex_col()
-                            .gap(px(12.))
+                            .gap(px(10.))
                             .child(
                                 div()
                                     .flex()
@@ -1105,12 +1165,13 @@ impl Render for Dashboard {
                         panel()
                             .w_full()
                             .px(px(17.))
-                            .py(px(11.))
+                            .py(px(9.))
                             .flex()
                             .items_center()
                             .gap(px(12.))
                             .child(
                                 div()
+                                    .min_w_0()
                                     .flex_1()
                                     .flex()
                                     .flex_col()
@@ -1199,7 +1260,7 @@ impl Render for Dashboard {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .h(px(42.))
+                            .h(px(40.))
                             .px(px(15.))
                             .rounded(px(12.))
                             .border_1()
@@ -1227,6 +1288,7 @@ impl Render for Dashboard {
                             .role(Role::Button)
                             .aria_label(snapshot.action_label)
                             .track_focus(&self.primary_focus)
+                            .flex_shrink_0()
                             .w_full()
                             .h(px(46.))
                             .rounded_full()
@@ -1264,6 +1326,7 @@ impl Render for Dashboard {
                     )
                     .child(if let Some(error) = snapshot.error {
                         div()
+                            .flex_shrink_0()
                             .w_full()
                             .rounded(px(13.))
                             .px(px(12.))
@@ -1279,6 +1342,7 @@ impl Render for Dashboard {
                             .into_any_element()
                     } else {
                         div()
+                            .flex_shrink_0()
                             .w_full()
                             .text_center()
                             .text_size(px(12.))
@@ -1352,10 +1416,19 @@ struct Snapshot {
     selected: Profile,
     active: Option<Profile>,
     starting: bool,
+    testing: bool,
     startup: Option<Profile>,
     error: Option<String>,
     stop_failed: bool,
     action_label: &'static str,
+}
+
+fn recommendation_status(already_active: bool) -> &'static str {
+    if already_active {
+        "Seçilen profil zaten etkin."
+    } else {
+        "Profil seçildi. Bağlantı düğmesiyle uygulayabilirsiniz."
+    }
 }
 
 fn status_presentation(snapshot: &Snapshot) -> (&'static str, String, Rgba) {
@@ -1364,6 +1437,12 @@ fn status_presentation(snapshot: &Snapshot) -> (&'static str, String, Rgba) {
             "Durdurulamadı",
             "Motor açık kalmış olabilir. Tekrar deneyin.".to_owned(),
             rgb(RED_HEX),
+        )
+    } else if snapshot.testing {
+        (
+            "Test ediliyor",
+            "Profil testi sırasında motorlar geçici olarak denenir.".to_owned(),
+            rgb(ACCENT),
         )
     } else if snapshot.active == Some(snapshot.selected) {
         if snapshot.starting {
@@ -1412,10 +1491,99 @@ fn status_presentation(snapshot: &Snapshot) -> (&'static str, String, Rgba) {
     }
 }
 
-fn is_activate_key(event: &KeyDownEvent) -> bool {
+fn is_unmodified_key(event: &KeyDownEvent) -> bool {
     !event.is_held
         && !event.keystroke.modifiers.control
         && !event.keystroke.modifiers.alt
         && !event.keystroke.modifiers.platform
-        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+        && !event.keystroke.modifiers.shift
+}
+
+fn is_activate_key(event: &KeyDownEvent) -> bool {
+    is_unmodified_key(event) && matches!(event.keystroke.key.as_str(), "enter" | "space")
+}
+
+fn next_tab_index(index: usize, len: usize, key: &str) -> Option<usize> {
+    match key {
+        "left" => Some((index + len - 1) % len),
+        "right" => Some((index + 1) % len),
+        _ => None,
+    }
+}
+
+fn arrow_tab_index(index: usize, len: usize, event: &KeyDownEvent) -> Option<usize> {
+    if !is_unmodified_key(event) {
+        return None;
+    }
+    next_tab_index(index, len, event.keystroke.key.as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snapshot() -> Snapshot {
+        Snapshot {
+            selected: Profile::new(Motor::GoodbyeDpi, Level::Full),
+            active: None,
+            starting: false,
+            testing: false,
+            startup: None,
+            error: None,
+            stop_failed: false,
+            action_label: "Bağlantıyı başlat",
+        }
+    }
+
+    #[test]
+    fn status_presentation_prioritizes_stop_failure_and_testing() {
+        let mut s = snapshot();
+        s.testing = true;
+        s.active = Some(Profile::new(Motor::Zapret, Level::Light));
+        s.error = Some("geçici".into());
+        assert_eq!(status_presentation(&s).0, "Test ediliyor");
+
+        s.stop_failed = true;
+        assert_eq!(status_presentation(&s).0, "Durdurulamadı");
+    }
+
+    #[test]
+    fn status_presentation_covers_active_switch_error_and_idle() {
+        let mut s = snapshot();
+        assert_eq!(status_presentation(&s).0, "Kapalı");
+
+        s.active = Some(Profile::new(Motor::Zapret, Level::Balanced));
+        let (heading, desc, _) = status_presentation(&s);
+        assert_eq!(heading, "Kapalı");
+        assert!(desc.contains("Zapret 2"));
+
+        s.active = Some(s.selected);
+        s.starting = true;
+        assert_eq!(status_presentation(&s).0, "Başlatılıyor");
+
+        s.starting = false;
+        assert_eq!(status_presentation(&s).0, "Etkin");
+
+        s.active = None;
+        s.error = Some("hata".into());
+        assert_eq!(status_presentation(&s).0, "Dikkat gerekiyor");
+    }
+
+    #[test]
+    fn recommendation_status_distinguishes_active_profile() {
+        assert_eq!(recommendation_status(true), "Seçilen profil zaten etkin.");
+        assert_eq!(
+            recommendation_status(false),
+            "Profil seçildi. Bağlantı düğmesiyle uygulayabilirsiniz."
+        );
+    }
+
+    #[test]
+    fn horizontal_tab_navigation_wraps_cleanly() {
+        assert_eq!(next_tab_index(0, 3, "left"), Some(2));
+        assert_eq!(next_tab_index(2, 3, "right"), Some(0));
+        assert_eq!(next_tab_index(0, 2, "right"), Some(1));
+        assert_eq!(next_tab_index(1, 2, "left"), Some(0));
+        assert_eq!(next_tab_index(0, 3, "up"), None);
+    }
 }

@@ -42,6 +42,14 @@ impl Address {
         }
     }
 
+    pub(crate) fn set_text(&mut self, text: &str) {
+        self.text.clear();
+        self.text.push_str(text);
+        self.cursor = self.text.len();
+        self.anchor = self.cursor;
+        self.marked = None;
+    }
+
     fn selection(&self) -> Range<usize> {
         self.cursor.min(self.anchor)..self.cursor.max(self.anchor)
     }
@@ -80,34 +88,59 @@ fn byte_at(text: &str, utf16: usize) -> usize {
     text.len()
 }
 
+fn replace_in_text(
+    text: &mut String,
+    range: Range<usize>,
+    input: &str,
+    domains: bool,
+) -> Option<Range<usize>> {
+    let budget = MAX_BYTES.saturating_sub(text.len() - range.len());
+    let input = input.trim_matches(['\r', '\n', '\t']);
+    let normalized;
+    let input = if domains {
+        normalized = input.replace("\r\n", ",").replace(['\n', '\r', '\t'], ",");
+        if normalized.len() > budget {
+            return None;
+        }
+        normalized.as_str()
+    } else {
+        input
+    };
+    let mut end = input.len().min(budget);
+    while !input.is_char_boundary(end) {
+        end -= 1;
+    }
+    let input: String = input[..end].chars().filter(|ch| !ch.is_control()).collect();
+    let start = range.start;
+    text.replace_range(range, &input);
+    Some(start..start + input.len())
+}
+
+fn ignore_key_modifiers(alt: bool, platform: bool) -> bool {
+    alt || platform
+}
+
 impl Address {
     fn replace(&mut self, range: Range<usize>, input: &str) -> Range<usize> {
-        let budget = MAX_BYTES - (self.text.len() - range.len());
-        let input = input.trim_matches(['\r', '\n', '\t']);
-        let normalized;
-        let input = if self.label != "HTTPS site adresi" {
-            normalized = input.replace(['\n', '\r', '\t'], ",");
-            if normalized.len() > budget {
-                return range.start..range.start;
-            }
-            normalized.as_str()
-        } else {
-            input
-        };
-        let mut end = input.len().min(budget);
-        while !input.is_char_boundary(end) {
-            end -= 1;
-        }
-        let input: String = input[..end].chars().filter(|ch| !ch.is_control()).collect();
         let start = range.start;
-        self.text.replace_range(range, &input);
-        self.cursor = start + input.len();
+        let Some(inserted) = replace_in_text(
+            &mut self.text,
+            range,
+            input,
+            self.label != "HTTPS site adresi",
+        ) else {
+            return start..start;
+        };
+        self.cursor = inserted.end;
         self.anchor = self.cursor;
-        start..self.cursor
+        inserted
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
+        if ignore_key_modifiers(stroke.modifiers.alt, stroke.modifiers.platform) {
+            return;
+        }
         let key = stroke.key.as_str();
         let left = self.text[..self.cursor]
             .char_indices()
@@ -395,7 +428,7 @@ impl Render for Address {
 
 #[cfg(test)]
 mod tests {
-    use super::byte_at;
+    use super::{MAX_BYTES, byte_at, ignore_key_modifiers, replace_in_text};
 
     #[test]
     fn utf16_offsets_land_on_utf8_boundaries() {
@@ -404,5 +437,43 @@ mod tests {
             (0..=5).map(|i| byte_at(text, i)).collect::<Vec<_>>(),
             [0, 1, 1, 5, 7, 7]
         );
+    }
+
+    #[test]
+    fn domains_replace_normalizes_crlf_and_rejects_over_budget_paste() {
+        let mut text = String::from("mevcut.org");
+        let len = text.len();
+        assert_eq!(
+            replace_in_text(&mut text, 0..len, "ornek.com\r\nsite.org\n", true),
+            Some(0..18)
+        );
+        assert_eq!(text, "ornek.com,site.org");
+
+        let oversized = "a".repeat(MAX_BYTES + 1);
+        let len = text.len();
+        assert_eq!(replace_in_text(&mut text, 0..len, &oversized, true), None);
+        assert_eq!(text, "ornek.com,site.org");
+    }
+
+    #[test]
+    fn replace_handles_over_limit_deletion_and_utf8_truncation() {
+        let mut text = "a".repeat(MAX_BYTES + 10);
+        assert_eq!(replace_in_text(&mut text, 0..5, "", true), Some(0..0));
+        assert_eq!(text.len(), MAX_BYTES + 5);
+
+        let mut url = "a".repeat(MAX_BYTES - 1);
+        let len = url.len();
+        assert_eq!(
+            replace_in_text(&mut url, len..len, "ç", false),
+            Some(MAX_BYTES - 1..MAX_BYTES - 1)
+        );
+        assert_eq!(url.len(), MAX_BYTES - 1);
+    }
+
+    #[test]
+    fn alt_and_platform_modifiers_are_ignored() {
+        assert!(ignore_key_modifiers(true, false));
+        assert!(ignore_key_modifiers(false, true));
+        assert!(!ignore_key_modifiers(false, false));
     }
 }

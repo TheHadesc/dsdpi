@@ -49,6 +49,58 @@ mod tests {
         assert!(controller.stop());
         assert_eq!(controller.active_profile(), None);
     }
+
+    #[test]
+    fn poll_ignores_engine_while_testing() {
+        let active = Profile::new(Motor::GoodbyeDpi, Level::Full);
+        let mut controller = Controller {
+            engine: Some(Engine::mock_profile(active)),
+            selected: Motor::GoodbyeDpi,
+            started: Instant::now().checked_sub(Duration::from_secs(2)),
+            startup: None,
+            goodbye_level: Level::Full,
+            zapret_level: Level::Full,
+            error: None,
+            stop_failed: false,
+            testing: true,
+            dns: Default::default(),
+        };
+        assert!(!controller.poll());
+        assert!(controller.started.is_some());
+        assert_eq!(controller.active_profile(), Some(active));
+        assert_eq!(controller.error, None);
+
+        controller.testing = false;
+        assert!(controller.poll());
+        assert!(controller.started.is_none());
+        assert!(controller.stop());
+    }
+
+    #[test]
+    fn stop_failed_keeps_retry_label_and_toggle_does_not_start_other_profile() {
+        let active = Profile::new(Motor::GoodbyeDpi, Level::Full);
+        let mut controller = Controller {
+            engine: Some(Engine::mock_profile(active)),
+            selected: Motor::GoodbyeDpi,
+            started: None,
+            startup: None,
+            goodbye_level: Level::Full,
+            zapret_level: Level::Full,
+            error: Some("stop failed".into()),
+            stop_failed: true,
+            testing: false,
+            dns: Default::default(),
+        };
+        controller.select_level(Level::Balanced);
+        assert_eq!(controller.connection_label(), "Durdurmayı yeniden dene");
+        controller.select(Motor::Zapret);
+        assert_eq!(controller.connection_label(), "Durdurmayı yeniden dene");
+
+        controller.toggle();
+        assert!(!controller.stop_failed);
+        assert_eq!(controller.active_profile(), None);
+        assert_eq!(controller.error, None);
+    }
 }
 
 impl Controller {
@@ -113,12 +165,10 @@ impl Controller {
     }
 
     pub fn connection_label(&self) -> &'static str {
-        if self.active_profile() == Some(self.selected_profile()) {
-            if self.stop_failed {
-                "Durdurmayı yeniden dene"
-            } else {
-                "Bağlantıyı durdur"
-            }
+        if self.stop_failed {
+            "Durdurmayı yeniden dene"
+        } else if self.active_profile() == Some(self.selected_profile()) {
+            "Bağlantıyı durdur"
         } else if self.active() == Some(self.selected) {
             "Bu profile geç"
         } else if self.active().is_some() {
@@ -150,8 +200,9 @@ impl Controller {
     }
 
     pub fn toggle(&mut self) {
+        let retry_stop = self.stop_failed;
         let was_selected = self.active_profile() == Some(self.selected_profile());
-        if self.stop() && !was_selected {
+        if self.stop() && !was_selected && !retry_stop {
             self.start();
         }
     }
@@ -192,11 +243,9 @@ impl Controller {
     }
 
     pub fn poll(&mut self) -> bool {
-        if self.dns.poll() {
-            return true;
-        }
-        if self.stop_failed {
-            return false;
+        let mut changed = self.dns.poll();
+        if self.testing || self.stop_failed {
+            return changed;
         }
         if let Some(engine) = self.engine.as_ref() {
             match engine.running() {
@@ -206,7 +255,7 @@ impl Controller {
                         .is_some_and(|time| time.elapsed() >= Duration::from_millis(900))
                     {
                         self.started = None;
-                        return true;
+                        changed = true;
                     }
                 }
                 result => {
@@ -221,10 +270,10 @@ impl Controller {
                     if self.stop() {
                         self.error = Some(message);
                     }
-                    return true;
+                    changed = true;
                 }
             }
         }
-        false
+        changed
     }
 }

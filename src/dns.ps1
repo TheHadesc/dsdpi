@@ -59,6 +59,7 @@ public static class AdapterDns {
                 Rules = new Rule[settings.Count]
             };
             for (int i = 0; i < settings.Count; i++) {
+                if (settings.Properties == IntPtr.Zero) throw new NotSupportedException();
                 var p = Marshal.PtrToStructure<Property>(IntPtr.Add(settings.Properties, i * Marshal.SizeOf<Property>()));
                 if (p.Type != 1 || p.Value == IntPtr.Zero) throw new NotSupportedException();
                 var doh = Marshal.PtrToStructure<Doh>(p.Value);
@@ -68,6 +69,7 @@ public static class AdapterDns {
         } finally { FreeInterfaceDnsSettings(ref settings); }
     }
     public static void Write(Guid id, string servers, Rule[] rules) {
+        if (rules == null) rules = new Rule[0];
         // Set the IPv4 nameservers and their DoH properties together.
         var settings = new Settings { Version = 3, Flags = 0x1002, Count = (uint)rules.Length };
         var memory = new System.Collections.Generic.List<IntPtr>();
@@ -147,17 +149,60 @@ function Read-Config($guid) {
 
 function Write-Config($guid, $config) {
     $rules = [AdapterDns+Rule[]]@(foreach ($rule in $config.Rules) {
+        if ($null -eq $rule) { continue }
         [AdapterDns+Rule]@{ Index=$rule.Index; Flags=$rule.Flags; Template=$rule.Template }
     })
     [AdapterDns]::Write($guid, [string]$config.Servers, $rules)
 }
 
+function Get-ServerList($servers) {
+    $text = [string]$servers
+    if ([string]::IsNullOrWhiteSpace($text)) { return ,@() }
+    return ,@($text -split '[,\s]+' | Where-Object { $_ })
+}
+
+function Get-RuleKey($config) {
+    $rules = @($config.Rules | Where-Object { $null -ne $_ } | Sort-Object { [uint32]$_.Index })
+    return (@(foreach ($rule in $rules) {
+        '{0}:{1}:{2}' -f ([uint32]$rule.Index), ([uint64]$rule.Flags), ([string]$rule.Template)
+    }) -join '|')
+}
+
+function Test-SameConfig($actual, $expected) {
+    if ($null -eq $actual -or $null -eq $expected) { return $false }
+    $actualServers = (Get-ServerList $actual.Servers) -join ','
+    $expectedServers = (Get-ServerList $expected.Servers) -join ','
+    if ($actualServers -ne $expectedServers) { return $false }
+    return (Get-RuleKey $actual) -eq (Get-RuleKey $expected)
+}
+
+function Test-SavedState($saved) {
+    if ([string]::IsNullOrWhiteSpace([string]$saved.Guid) -or $null -eq $saved.Original) { return $false }
+    $original = $saved.Original
+    return $null -ne $original.PSObject.Properties['Servers'] -and
+        ($null -eq $original.Servers -or $original.Servers -is [string]) -and $original.Rules -is [array]
+}
+
 function Test-Cloudflare($config) {
-    if ($config.Servers -ne '1.1.1.1,1.0.0.1' -or $config.Rules.Count -ne 2) { return $false }
-    foreach ($rule in $config.Rules) {
-        if (!($rule.Flags -band 3) -or ($rule.Flags -band 4) -or $rule.Template -ne $template) { return $false }
+    if ($null -eq $config) { return $false }
+    if (((Get-ServerList $config.Servers) -join ',') -ne '1.1.1.1,1.0.0.1') { return $false }
+    $rules = @($config.Rules | Where-Object { $null -ne $_ })
+    if ($rules.Count -ne 2) { return $false }
+    $indices = @{}
+    foreach ($rule in $rules) {
+        $index = [uint32]$rule.Index
+        if ($index -gt 1 -or $indices.ContainsKey($index)) { return $false }
+        $indices[$index] = $true
+        $flags = [uint64]$rule.Flags
+        if ($flags -band 4) { return $false }
+        $auto = [bool]($flags -band 1)
+        $explicit = [bool]($flags -band 2)
+        if ($auto -eq $explicit) { return $false }
+        $ruleTemplate = [string]$rule.Template
+        if ($explicit -and $ruleTemplate -ne $template) { return $false }
+        if ($auto -and $ruleTemplate -and $ruleTemplate -ne $template) { return $false }
     }
-    return $true
+    return $indices.Count -eq 2
 }
 
 function Get-CloudflareConfig {
@@ -169,10 +214,14 @@ function Get-CloudflareConfig {
 
 function Test-Endpoint {
     $query = & "$env:SystemRoot\System32\curl.exe" --disable --silent --fail --noproxy '*' --max-time 5 --resolve 'cloudflare-dns.com:443:1.1.1.1' -H 'accept: application/dns-json' 'https://cloudflare-dns.com/dns-query?name=one.one.one.one&type=A'
-    if ($LASTEXITCODE -ne 0 -or ($query | ConvertFrom-Json).Answer.data -notcontains '1.1.1.1') { throw 'Cloudflare unavailable' }
+    if ($LASTEXITCODE -ne 0) { throw 'Cloudflare unavailable' }
+    $parsed = ($query -join "`n") | ConvertFrom-Json
+    $ips = @($parsed.Answer | Where-Object { $_.type -eq 1 }).data
+    if ($parsed.Status -ne 0 -or $ips -notcontains '1.1.1.1') { throw 'Cloudflare unavailable' }
 }
 
 function Set-PersistentDns($action, $guid, $saved) {
+    if ($null -ne $saved -and !(Test-SavedState $saved)) { return 3 }
     $current = Read-Config $guid
     $enabled = Test-Cloudflare $current
     if ($saved -and $saved.Guid -ne $guid) { return 9 }
@@ -182,12 +231,17 @@ function Set-PersistentDns($action, $guid, $saved) {
         return 0
     }
     if ($action -eq 'disable') {
-        if (!$enabled) { return 0 }
+        if (!$enabled) {
+            if ($saved) {
+                try { Remove-ItemProperty -LiteralPath $backup -Name Persistent } catch { return 3 }
+            }
+            return 0
+        }
         $previous = if ($saved) { $saved.Original } else { [pscustomobject]@{ Servers=''; Rules=@() } }
         try {
             Write-Config $guid $previous
             $restored = Read-Config $guid
-            if ([string]$restored.Servers -ne [string]$previous.Servers) { return 3 }
+            if (!(Test-SameConfig $restored $previous)) { return 3 }
             if ($saved) { Remove-ItemProperty -LiteralPath $backup -Name Persistent }
             return 0
         } catch { return 3 }
@@ -199,19 +253,22 @@ function Set-PersistentDns($action, $guid, $saved) {
     }
     try { Test-Endpoint } catch { return 6 }
     try {
-        if (!(Test-Path $backup)) { New-Item -Path $backup -Force | Out-Null }
+        if (!(Test-Path -LiteralPath $backup)) { New-Item -Path $backup -Force | Out-Null }
         $snapshot = @{ Guid=$guid; Original=$current } | ConvertTo-Json -Depth 6 -Compress
         Set-ItemProperty -LiteralPath $backup -Name Persistent -Value $snapshot
     } catch { return 7 }
     try {
         Write-Config $guid (Get-CloudflareConfig)
         if (!(Test-Cloudflare (Read-Config $guid))) { throw 'DoH mismatch' }
-        $answer = Resolve-DnsName -Name 'one.one.one.one.' -Type A -DnsOnly -QuickTimeout
+        $answer = Resolve-DnsName -Name 'one.one.one.one.' -Type A -DnsOnly -NoHostsFile -QuickTimeout
         if ($answer.IPAddress -notcontains '1.1.1.1') { throw 'DNS unavailable' }
         return 10
     } catch {
         try {
-            Write-Config $guid $current
+            if (!(Test-SameConfig (Read-Config $guid) $current)) {
+                Write-Config $guid $current
+                if (!(Test-SameConfig (Read-Config $guid) $current)) { return 3 }
+            }
             Remove-ItemProperty -LiteralPath $backup -Name Persistent
         } catch { return 3 }
         return 8
@@ -219,25 +276,32 @@ function Set-PersistentDns($action, $guid, $saved) {
 }
 
 $code = 0
+$lock = $null
+$owned = $false
 try {
     $action = $env:DSDPI_DNS_ACTION
+    if ($action -notin 'status', 'enable', 'disable') { exit 2 }
     $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     if (!$admin -and $action -ne 'status') { exit 4 }
     $lock = [Threading.Mutex]::new($false, 'Global\DSDPI.DnsSession')
     try { $owned = $lock.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $owned = $true }
     if (!$owned) { exit 2 }
     $saved = $null
-    if (Test-Path $backup) {
+    if (Test-Path -LiteralPath $backup) {
         $values = Get-ItemProperty -LiteralPath $backup
         # Only 0.3.10 used the temporary Snapshot value.
         if ($values.Snapshot -and $admin) {
             try { Restore-Session ($values.Snapshot | ConvertFrom-Json) } catch { exit 3 }
         }
-        if ($values.Persistent) { $saved = $values.Persistent | ConvertFrom-Json }
+        if ($null -ne $values.Persistent) {
+            try { $saved = $values.Persistent | ConvertFrom-Json } catch { exit 3 }
+            if (!(Test-SavedState $saved)) { exit 3 }
+        }
     }
     $code = Set-PersistentDns $action (Get-ActiveGuid) $saved
 } catch { $code = 5 }
 finally {
     if ($owned) { $lock.ReleaseMutex() }
+    if ($lock) { $lock.Dispose() }
 }
 exit $code

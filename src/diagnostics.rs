@@ -123,6 +123,13 @@ impl DohAnswers {
             v6: self.v6.clone().unwrap_or_default(),
         }
     }
+
+    fn queried_family(&self, ip: IpAddr) -> bool {
+        match ip {
+            IpAddr::V4(_) => self.v4.is_some(),
+            IpAddr::V6(_) => self.v6.is_some(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -361,15 +368,15 @@ fn parse_doh_response(body: &[u8], expected: RecordType) -> Result<DohQueryResul
         .and_then(Value::as_u64)
         .ok_or_else(|| "Status alanı eksik".to_owned())?;
 
+    if obj.get("TC").and_then(Value::as_bool) == Some(true) {
+        return Err("kesilmiş DNS yanıtı".to_owned());
+    }
+
     if status == 3 {
         return Ok(DohQueryResult::NxDomain);
     }
     if status != 0 {
         return Err(format!("DNS hata kodu {status}"));
-    }
-
-    if obj.get("TC").and_then(Value::as_bool) == Some(true) {
-        return Err("kesilmiş DNS yanıtı".to_owned());
     }
 
     let Some(answer) = obj.get("Answer") else {
@@ -545,7 +552,9 @@ fn evaluate_resolved_pair(
 ) -> Result<String, String> {
     let unexpected_non_public: Vec<IpAddr> = sys
         .iter()
-        .filter(|ip| is_non_public_ip(*ip) && !doh_all.contains(*ip))
+        .filter(|ip| {
+            doh_answers.queried_family(*ip) && is_non_public_ip(*ip) && !doh_all.contains(*ip)
+        })
         .collect();
     if !unexpected_non_public.is_empty() && doh_all.has_public() {
         return Ok(format!(
@@ -584,15 +593,33 @@ fn evaluate_resolved_pair(
         ));
     }
 
-    let shared: Vec<IpAddr> = sys.iter().filter(|ip| doh_all.contains(*ip)).collect();
-    if !shared.is_empty() {
-        return Ok(format!(
-            "{domain}: Windows DNS ve Cloudflare DoH ortak IP döndürüyor ({}); belirgin DNS farkı görülmedi.",
-            format_ip_slice(&shared)
-        ));
+    let v4_shared = v4_both_non_empty
+        && doh_answers
+            .v4
+            .as_ref()
+            .is_some_and(|d| sys.v4.iter().any(|s| d.contains(s)));
+    let v6_shared = v6_both_non_empty
+        && doh_answers
+            .v6
+            .as_ref()
+            .is_some_and(|d| sys.v6.iter().any(|s| d.contains(s)));
+    let all_comparable_share_ip =
+        (!v4_both_non_empty || v4_shared) && (!v6_both_non_empty || v6_shared);
+    if all_comparable_share_ip {
+        let shared: Vec<IpAddr> = sys.iter().filter(|ip| doh_all.contains(*ip)).collect();
+        if !shared.is_empty() {
+            return Ok(format!(
+                "{domain}: Windows DNS ve Cloudflare DoH ortak IP döndürüyor ({}); belirgin DNS farkı görülmedi.",
+                format_ip_slice(&shared)
+            ));
+        }
     }
 
-    if shares_cdn_prefix(sys, doh_answers) {
+    let v4_cdn_or_shared =
+        !v4_both_non_empty || v4_shared || shares_v4_cdn_prefix(&sys.v4, doh_answers.v4.as_ref());
+    let v6_cdn_or_shared =
+        !v6_both_non_empty || v6_shared || shares_v6_cdn_prefix(&sys.v6, doh_answers.v6.as_ref());
+    if v4_cdn_or_shared && v6_cdn_or_shared && shares_cdn_prefix(sys, doh_answers) {
         return Ok(format!(
             "{domain}: Windows DNS ({}) ve Cloudflare DoH ({}) aynı ağ bloğundan farklı IP döndürdü; bu çoğunlukla olağan CDN farkıdır.",
             format_ip_set(sys),
@@ -615,27 +642,30 @@ fn evaluate_resolved_pair(
     }
 }
 
-fn shares_cdn_prefix(sys: &IpSet, doh: &DohAnswers) -> bool {
-    let v4_same = doh.v4.as_ref().is_some_and(|doh_v4| {
-        sys.v4.iter().any(|s| {
+fn shares_v4_cdn_prefix(sys_v4: &BTreeSet<Ipv4Addr>, doh_v4: Option<&BTreeSet<Ipv4Addr>>) -> bool {
+    doh_v4.is_some_and(|doh_v4| {
+        sys_v4.iter().any(|s| {
             !is_non_public_v4(*s)
                 && doh_v4
                     .iter()
                     .any(|d| !is_non_public_v4(*d) && s.octets()[..3] == d.octets()[..3])
         })
-    });
-    if v4_same {
-        return true;
-    }
+    })
+}
 
-    doh.v6.as_ref().is_some_and(|doh_v6| {
-        sys.v6.iter().any(|s| {
+fn shares_v6_cdn_prefix(sys_v6: &BTreeSet<Ipv6Addr>, doh_v6: Option<&BTreeSet<Ipv6Addr>>) -> bool {
+    doh_v6.is_some_and(|doh_v6| {
+        sys_v6.iter().any(|s| {
             !is_non_public_v6(*s)
                 && doh_v6
                     .iter()
                     .any(|d| !is_non_public_v6(*d) && s.segments()[..3] == d.segments()[..3])
         })
     })
+}
+
+fn shares_cdn_prefix(sys: &IpSet, doh: &DohAnswers) -> bool {
+    shares_v4_cdn_prefix(&sys.v4, doh.v4.as_ref()) || shares_v6_cdn_prefix(&sys.v6, doh.v6.as_ref())
 }
 
 fn is_non_public_ip(ip: IpAddr) -> bool {
@@ -660,8 +690,24 @@ fn is_non_public_v4(ip: Ipv4Addr) -> bool {
         || a >= 240
 }
 
+fn nat64_embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    let seg = ip.segments();
+    if seg[0] == 0x0064
+        && seg[1] == 0xff9b
+        && seg[2] == 0
+        && seg[3] == 0
+        && seg[4] == 0
+        && seg[5] == 0
+    {
+        let [a, b] = seg[6].to_be_bytes();
+        let [c, d] = seg[7].to_be_bytes();
+        return Some(Ipv4Addr::new(a, b, c, d));
+    }
+    None
+}
+
 fn is_non_public_v6(ip: Ipv6Addr) -> bool {
-    if let Some(v4) = ip.to_ipv4_mapped() {
+    if let Some(v4) = ip.to_ipv4_mapped().or_else(|| nat64_embedded_v4(ip)) {
         return is_non_public_v4(v4);
     }
     let seg = ip.segments();
@@ -828,6 +874,9 @@ mod tests {
 
         let truncated = br#"{"Status": 0, "TC": true}"#;
         assert!(parse_doh_response(truncated, RecordType::A).is_err());
+
+        let truncated_nxdomain = br#"{"Status": 3, "TC": true}"#;
+        assert!(parse_doh_response(truncated_nxdomain, RecordType::A).is_err());
 
         let bad_ip = br#"{"Status": 0, "Answer": [{"type": 1, "data": "not-an-ip"}]}"#;
         assert!(parse_doh_response(bad_ip, RecordType::A).is_err());
@@ -999,5 +1048,41 @@ mod tests {
 
         let doh_err = DohOutcome::Error("bağlantı kurulamadı".to_owned());
         assert!(evaluate("example.com", &SystemDnsOutcome::Failed, &doh_err).is_err());
+    }
+
+    #[test]
+    fn avoids_false_certainty_on_unqueried_family_nat64_and_split_dual_stack() {
+        let doh_v6_failed = DohOutcome::Resolved(DohAnswers {
+            v4: Some(v4_set(&["93.184.216.34"])),
+            v6: None,
+        });
+        let sys_private_v6 = SystemDnsOutcome::Resolved(ip_set(&["fc00::1"]));
+        assert!(evaluate("example.com", &sys_private_v6, &doh_v6_failed).is_err());
+
+        let doh_v4_only = DohOutcome::Resolved(DohAnswers {
+            v4: Some(v4_set(&["93.184.216.34"])),
+            v6: Some(BTreeSet::new()),
+        });
+        let sys_nat64_public = SystemDnsOutcome::Resolved(ip_set(&["64:ff9b::93.184.216.34"]));
+        let nat64_msg = evaluate("example.com", &sys_nat64_public, &doh_v4_only).expect("ok");
+        assert!(nat64_msg.contains("NAT64"));
+        assert!(!nat64_msg.contains("özel/yerel IP"));
+
+        let sys_nat64_private = SystemDnsOutcome::Resolved(ip_set(&["64:ff9b::127.0.0.1"]));
+        let nat64_bad = evaluate("example.com", &sys_nat64_private, &doh_v4_only).expect("ok");
+        assert!(nat64_bad.contains("özel/yerel IP"));
+
+        let doh_dual = DohOutcome::Resolved(DohAnswers {
+            v4: Some(v4_set(&["93.184.216.34"])),
+            v6: Some(v6_set(&["2606:2800:220:1:248:1893:25c8:1946"])),
+        });
+        let sys_split_hijack = SystemDnsOutcome::Resolved(ip_set(&[
+            "195.175.254.2",
+            "2606:2800:220:1:248:1893:25c8:1946",
+        ]));
+        let split_msg = evaluate("example.com", &sys_split_hijack, &doh_dual).expect("ok");
+        assert!(!split_msg.contains("belirgin DNS farkı görülmedi"));
+        assert!(!split_msg.contains("çoğunlukla olağan CDN"));
+        assert!(split_msg.contains("olası DNS yönlendirmesi"));
     }
 }
