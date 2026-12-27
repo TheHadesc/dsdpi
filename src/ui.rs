@@ -26,10 +26,11 @@ use crate::{
 const LOGO_PNG: &[u8] = include_bytes!("../assets/dsdpi-logo.png");
 const TEXT_HEX: u32 = 0xf1f0ee;
 const MUTED_HEX: u32 = 0xa9a9ad;
-const MINT_HEX: u32 = 0x83e8d4;
+const ACCENT: u32 = 0xd97757;
+const ON_ACCENT: u32 = 0x190e0b;
 const RED_HEX: u32 = 0xffa4af;
 const BORDER: u32 = 0xffffff1d;
-const FOCUS: u32 = 0x9cecdf;
+const FOCUS: u32 = 0xffb59c;
 const TRANSITION: Duration = Duration::from_millis(240);
 
 // Retarget from the current interpolated value so rapid clicks never snap.
@@ -350,69 +351,62 @@ impl Dashboard {
         cx.notify();
     }
 
-    fn titlebar(&self) -> impl IntoElement {
-        div()
-            .flex()
-            .h(px(34.))
-            .flex_shrink_0()
-            .bg(rgb(0x08090a))
-            .border_b_1()
-            .border_color(rgba(BORDER))
-            .child(div().flex_1().window_control_area(WindowControlArea::Drag))
-            .children(
-                [
-                    (
-                        "minimize-window",
-                        "Simge durumuna küçült",
-                        "−",
-                        WindowControlArea::Min,
-                    ),
-                    (
-                        "close-window",
-                        "Tepsiye küçült",
-                        "×",
-                        WindowControlArea::Close,
-                    ),
-                ]
-                .into_iter()
-                .zip(&self.caption_focus)
-                .map(|((id, label, glyph, control), focus)| {
-                    div()
-                        .id(id)
-                        .role(Role::Button)
-                        .aria_label(label)
-                        .track_focus(focus)
-                        .window_control_area(control)
-                        .w(px(44.))
-                        .h_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .border_1()
-                        .border_color(rgba(0x00000000))
-                        .text_size(px(17.))
-                        .text_color(rgb(MUTED_HEX))
-                        .hover(move |style| {
-                            style.bg(rgb(if id == "close-window" {
-                                0x4e242b
+    fn window_controls(&self) -> impl IntoElement {
+        div().flex().h(px(34.)).flex_shrink_0().children(
+            [
+                (
+                    "minimize-window",
+                    "Simge durumuna küçült",
+                    "−",
+                    WindowControlArea::Min,
+                ),
+                (
+                    "close-window",
+                    "Tepsiye küçült",
+                    "×",
+                    WindowControlArea::Close,
+                ),
+            ]
+            .into_iter()
+            .zip(&self.caption_focus)
+            .map(|((id, label, glyph, control), focus)| {
+                div()
+                    .id(id)
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .track_focus(focus)
+                    .window_control_area(control)
+                    .w(px(36.))
+                    .rounded_full()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .border_1()
+                    .border_color(rgba(0x00000000))
+                    .text_size(px(17.))
+                    .text_color(rgb(MUTED_HEX))
+                    .hover(move |style| {
+                        style.bg(rgb(if id == "close-window" {
+                            0x4e242b
+                        } else {
+                            0x292b30
+                        }))
+                    })
+                    .focus_visible(|style| style.border_color(rgb(FOCUS)))
+                    .on_key_down(move |event, window, cx| {
+                        if is_activate_key(event) {
+                            if id == "close-window" {
+                                crate::window::request_window_close();
                             } else {
-                                0x292b30
-                            }))
-                        })
-                        .focus_visible(|style| style.border_color(rgb(FOCUS)))
-                        .on_key_down(move |event, window, cx| {
-                            if is_activate_key(event) {
-                                if id == "close-window" {
-                                    crate::window::request_window_close();
-                                } else {
-                                    window.minimize_window();
-                                }
-                                cx.stop_propagation();
+                                window.minimize_window();
                             }
-                        })
-                        .child(glyph)
-                }),
-            )
+                            cx.stop_propagation();
+                        }
+                    })
+                    .child(glyph)
+            }),
+        )
     }
 
     fn render_profile_test(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -463,11 +457,13 @@ impl Dashboard {
                             .rounded_full()
                             .border_1()
                             .border_color(rgba(BORDER))
-                            .bg(gradient(rgba(0xffffff19), rgba(0x00000022)))
+                            .bg(rgb(ACCENT))
+                            .text_color(rgb(ON_ACCENT))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(12.))
                             .aria_label(label)
                             .cursor_pointer()
-                            .hover(|style| style.bg(rgba(0xffffff28)))
+                            .hover(|style| style.bg(rgb(0xeb9072)))
                             .focus_visible(|style| style.border_color(rgb(FOCUS)))
                             .on_click(cx.listener(|this, _, _, cx| this.profile_test_action(cx)))
                             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
@@ -508,7 +504,7 @@ impl Dashboard {
                                 .rounded_full()
                                 .px(px(7.))
                                 .text_size(px(11.))
-                                .text_color(rgb(MINT_HEX))
+                                .text_color(rgb(ACCENT))
                                 .focus_visible(|style| style.border_color(rgb(FOCUS)))
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.select_recommendation(cx)),
@@ -567,7 +563,7 @@ impl Dashboard {
                             .text_size(px(12.))
                             .text_color(rgb(
                                 if matches!(self.update_status, UpdateStatus::Available(_)) {
-                                    MINT_HEX
+                                    ACCENT
                                 } else {
                                     MUTED_HEX
                                 },
@@ -598,11 +594,13 @@ impl Dashboard {
                         .border_color(rgba(BORDER))
                         .px(px(12.))
                         .py(px(6.))
-                        .bg(gradient(rgba(0x617c9375), rgba(0x292b30ff)))
+                        .bg(rgb(ACCENT))
+                        .text_color(rgb(ON_ACCENT))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .cursor_pointer()
-                        .hover(|style| style.bg(rgba(0x617c93aa)))
+                        .hover(|style| style.bg(rgb(0xeb9072)))
                         .focus_visible(|style| style.border_color(rgb(FOCUS)))
                         .on_click(cx.listener(|this, _, _, cx| this.update_action(cx)))
                         .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
@@ -649,12 +647,12 @@ impl Dashboard {
                     .rounded(px(12.))
                     .border_1()
                     .border_color(if is_selected {
-                        rgba(0x9ee5d65a)
+                        rgba(0xd97757cc)
                     } else {
                         rgba(0xffffff16)
                     })
                     .bg(if is_selected {
-                        gradient(rgba(0x53726fbd), rgba(0x243c3ab8))
+                        gradient(rgba(0xd9775750), rgba(0xd9775728))
                     } else {
                         gradient(rgba(0xffffff0d), rgba(0x00000025))
                     })
@@ -759,7 +757,7 @@ impl Dashboard {
             .cursor_pointer()
             .text_size(px(15.))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(if selected { TEXT_HEX } else { MUTED_HEX }))
+            .text_color(rgb(if selected { ON_ACCENT } else { MUTED_HEX }))
             .active(|style| style.bg(rgba(0x00000024)))
             .focus_visible(|style| style.border_color(rgb(FOCUS)))
             .on_hover(cx.listener(move |this, hovered, _, cx| {
@@ -775,7 +773,7 @@ impl Dashboard {
             }))
             .child(motor.name())
             .when(running, |style| {
-                style.child(div().size(px(7.)).rounded_full().bg(rgb(MINT_HEX)))
+                style.child(div().size(px(7.)).rounded_full().bg(rgb(ACCENT)))
             })
     }
 }
@@ -836,17 +834,7 @@ impl Render for Dashboard {
             ),
             None => "Seçili profil otomatik başlatılır.".to_owned(),
         };
-        let button_top = mix(
-            mix(rgb(0xa5f2e3), rgb(0x394b5c), glow),
-            rgb(0xffffff),
-            hover * 0.16,
-        );
-        let button_bottom = mix(
-            mix(rgb(0x54c5bb), rgb(0x1b2838), glow),
-            rgb(0x91ffff),
-            hover * 0.12,
-        );
-        let button_text = mix(rgb(0x102724), rgb(TEXT_HEX), glow);
+        let button_color = mix(rgb(ACCENT), rgb(0xeb9072), hover);
 
         div()
             .relative()
@@ -871,7 +859,6 @@ impl Render for Dashboard {
                     cx.stop_propagation();
                 }
             }))
-            .child(self.titlebar())
             .child(
                 div()
                     .id("dashboard-content")
@@ -883,69 +870,79 @@ impl Render for Dashboard {
                     .px(px(22.))
                     .pt(px(13.))
                     .pb(px(12.))
-                    .gap(px(9.))
+                    .gap(px(14.))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(9.))
+                            .gap(px(12.))
+                            .flex_shrink_0()
                             .child(
                                 div()
-                                    .size(px(48.))
-                                    .flex_shrink_0()
-                                    .rounded_full()
-                                    .overflow_hidden()
-                                    .border_1()
-                                    .border_color(rgba(0xffffff2c))
-                                    .bg(rgb(0x070707))
-                                    .when_some(self.logo.clone(), |style, logo| {
-                                        style.child(
-                                            img(ImageSource::Render(logo))
-                                                .size_full()
-                                                .rounded_full()
-                                                .object_fit(ObjectFit::Cover),
-                                        )
-                                    }),
-                            )
-                            .child(
-                                div()
+                                    .flex_1()
+                                    .window_control_area(WindowControlArea::Drag)
                                     .flex()
-                                    .flex_col()
+                                    .items_center()
+                                    .gap(px(9.))
                                     .child(
                                         div()
-                                            .text_size(px(25.))
-                                            .line_height(px(30.))
-                                            .font_weight(FontWeight::BOLD)
-                                            .child("DSDPİ"),
+                                            .size(px(48.))
+                                            .flex_shrink_0()
+                                            .rounded_full()
+                                            .overflow_hidden()
+                                            .border_1()
+                                            .border_color(rgba(0xffffff2c))
+                                            .bg(rgb(0x070707))
+                                            .when_some(self.logo.clone(), |style, logo| {
+                                                style.child(
+                                                    img(ImageSource::Render(logo))
+                                                        .size_full()
+                                                        .rounded_full()
+                                                        .object_fit(ObjectFit::Cover),
+                                                )
+                                            }),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(13.))
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .text_size(px(25.))
+                                                    .line_height(px(30.))
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .child("DSDPİ"),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.))
+                                                    .text_color(rgb(MUTED_HEX))
+                                                    .child("DPI bağlantı yöneticisi"),
+                                            ),
+                                    )
+                                    .child(div().flex_1())
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(7.))
+                                            .text_size(px(12.))
                                             .text_color(rgb(MUTED_HEX))
-                                            .child("DPI bağlantı yöneticisi"),
+                                            .child(div().size(px(7.)).rounded_full().bg(rgb(
+                                                if snapshot.active.is_some() {
+                                                    ACCENT
+                                                } else {
+                                                    0x8591a0
+                                                },
+                                            )))
+                                            .child(if snapshot.active.is_some() {
+                                                "Motor etkin"
+                                            } else {
+                                                "Motor kapalı"
+                                            }),
                                     ),
                             )
-                            .child(div().flex_1())
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(7.))
-                                    .text_size(px(12.))
-                                    .text_color(rgb(MUTED_HEX))
-                                    .child(div().size(px(7.)).rounded_full().bg(rgb(
-                                        if snapshot.active.is_some() {
-                                            MINT_HEX
-                                        } else {
-                                            0x8591a0
-                                        },
-                                    )))
-                                    .child(if snapshot.active.is_some() {
-                                        "Motor etkin"
-                                    } else {
-                                        "Motor kapalı"
-                                    }),
-                            ),
+                            .child(self.window_controls()),
                     )
                     .child(
                         div()
@@ -974,7 +971,7 @@ impl Render for Dashboard {
                                             .rounded_full()
                                             .border_1()
                                             .border_color(rgba(0xffffff35))
-                                            .bg(gradient(rgb(0x3a3d44), rgb(0x292b30))),
+                                            .bg(rgb(ACCENT)),
                                     )
                                     .child(self.engine_tab(
                                         Motor::GoodbyeDpi,
@@ -1068,7 +1065,7 @@ impl Render for Dashboard {
                             .child(
                                 div()
                                     .text_size(px(12.))
-                                    .text_color(rgb(if startup_on { MINT_HEX } else { MUTED_HEX }))
+                                    .text_color(rgb(if startup_on { ACCENT } else { MUTED_HEX }))
                                     .child(if startup_on { "Açık" } else { "Kapalı" }),
                             )
                             .child(
@@ -1088,14 +1085,14 @@ impl Render for Dashboard {
                                     .flex_shrink_0()
                                     .rounded_full()
                                     .border_1()
-                                    .border_color(mix(rgba(0xffffff29), rgba(0xaaffef91), switch))
+                                    .border_color(mix(rgba(0xffffff29), rgba(0xffb59c91), switch))
                                     .bg(gradient(
                                         mix(
-                                            mix(rgb(0x37393e), rgb(0x70d9c4), switch),
+                                            mix(rgb(0x37393e), rgb(ACCENT), switch),
                                             rgb(0xffffff),
                                             switch_hover * 0.12,
                                         ),
-                                        mix(rgb(0x25262a), rgb(0x257f76), switch),
+                                        mix(rgb(0x25262a), rgb(ACCENT), switch),
                                     ))
                                     .cursor_pointer()
                                     .focus_visible(|style| style.border_color(rgb(FOCUS)))
@@ -1137,16 +1134,16 @@ impl Render for Dashboard {
                             .h(px(43.))
                             .rounded_full()
                             .border_1()
-                            .border_color(mix(rgba(0xffffff95), rgba(0xffffff33), glow))
-                            .bg(gradient(button_top, button_bottom))
+                            .border_color(rgba(0xffffff30))
+                            .bg(button_color)
                             .flex()
                             .justify_center()
                             .items_center()
                             .cursor_pointer()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(15.))
-                            .text_color(button_text)
-                            .active(|style| style.bg(gradient(button_bottom, button_top)))
+                            .text_color(rgb(ON_ACCENT))
+                            .active(|style| style.bg(rgb(0xc86b4e)))
                             .focus_visible(|style| {
                                 style.border_2().border_color(rgb(FOCUS))
                             })
@@ -1223,8 +1220,8 @@ fn power_orb(glow: f32, status: Rgba) -> impl IntoElement {
                 .border_1()
                 .border_color(rim)
                 .bg(gradient(
-                    mix(rgb(0x33353b), rgb(0x2d6664), glow),
-                    mix(rgb(0x191a1e), rgb(0x123735), glow),
+                    mix(rgb(0x33353b), rgb(0x713a2a), glow),
+                    mix(rgb(0x191a1e), rgb(0x40241c), glow),
                 ))
                 .flex()
                 .items_center()
@@ -1279,7 +1276,7 @@ fn status_presentation(snapshot: &Snapshot) -> (&'static str, String, Rgba) {
                     snapshot.selected.motor.name(),
                     snapshot.selected.level.name()
                 ),
-                rgb(MINT_HEX),
+                rgb(ACCENT),
             )
         } else {
             (
@@ -1289,7 +1286,7 @@ fn status_presentation(snapshot: &Snapshot) -> (&'static str, String, Rgba) {
                     snapshot.selected.motor.name(),
                     snapshot.selected.level.name()
                 ),
-                rgb(MINT_HEX),
+                rgb(ACCENT),
             )
         }
     } else if snapshot.error.is_some() {

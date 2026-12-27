@@ -296,7 +296,7 @@ impl Render for Address {
             .bg(rgba(0x00000045))
             .border_1()
             .border_color(rgba(0xffffff24))
-            .focus_visible(|style| style.border_color(rgb(0x9cecdf)))
+            .focus_visible(|style| style.border_color(rgb(0xffb59c)))
             .overflow_hidden()
             .on_mouse_down(
                 MouseButton::Left,
@@ -345,7 +345,7 @@ impl Render for Address {
                                     point(origin.x + start, origin.y),
                                     size(end - start, px(17.)),
                                 ),
-                                rgba(0x6db8a77a),
+                                rgba(0xd977577a),
                             ));
                         }
                         let _ = line.paint(origin, px(17.), TextAlign::Left, None, window, cx);
@@ -355,7 +355,7 @@ impl Render for Address {
                                     point(origin.x + cursor_x, origin.y),
                                     size(px(1.), px(17.)),
                                 ),
-                                rgb(0x9cecdf),
+                                rgb(0xffb59c),
                             ));
                         }
                         *layout.borrow_mut() = Some((line, origin.x));
