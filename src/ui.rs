@@ -1,16 +1,15 @@
 use std::{
     cell::{Cell, RefCell},
-    f32::consts::TAU,
     rc::Rc,
     sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 
 use gpui::{
-    Animation, AnimationExt as _, Background, Bounds, BoxShadow, ColorSpace, Context, Entity,
-    FocusHandle, FontWeight, ImageSource, IntoElement, KeyDownEvent, ObjectFit, PathBuilder,
-    Pixels, Render, RenderImage, Rgba, Role, Toggled, Window, canvas, div, img, linear_color_stop,
-    linear_gradient, point, prelude::*, px, quad, relative, rgb, rgba,
+    Background, BoxShadow, ColorSpace, Context, Entity, FocusHandle, FontWeight, ImageSource,
+    IntoElement, KeyDownEvent, ObjectFit, PathBuilder, Render, RenderImage, Rgba, Role, Toggled,
+    Window, WindowControlArea, canvas, div, img, linear_color_stop, linear_gradient, point,
+    prelude::*, px, relative, rgb, rgba,
 };
 use smallvec::SmallVec;
 
@@ -25,16 +24,13 @@ use crate::{
 };
 
 const LOGO_PNG: &[u8] = include_bytes!("../assets/dsdpi-logo.png");
-const TEXT_HEX: u32 = 0xf2f5fa;
-const MUTED_HEX: u32 = 0xa4aebb;
+const TEXT_HEX: u32 = 0xf1f0ee;
+const MUTED_HEX: u32 = 0xa9a9ad;
 const MINT_HEX: u32 = 0x83e8d4;
 const RED_HEX: u32 = 0xffa4af;
 const BORDER: u32 = 0xffffff1d;
 const FOCUS: u32 = 0x9cecdf;
 const TRANSITION: Duration = Duration::from_millis(240);
-const INK_CYCLE: Duration = Duration::from_secs(32);
-const INK_MAX_FPS: f32 = 24.0;
-const INK_STATIC_DELTA: f32 = 0.14;
 
 // Retarget from the current interpolated value so rapid clicks never snap.
 struct Transition {
@@ -93,26 +89,13 @@ fn gradient(top: Rgba, bottom: Rgba) -> Background {
     .color_space(ColorSpace::Oklab)
 }
 
-fn glass_shadow() -> Vec<BoxShadow> {
-    vec![
-        BoxShadow::new(px(0.), px(7.), rgba(0x00000046).into()).blur_radius(px(20.)),
-        BoxShadow::new(px(0.), px(1.), rgba(0xffffff28).into())
-            .blur_radius(px(1.))
-            .inset(),
-        BoxShadow::new(px(0.), px(-1.), rgba(0x00000044).into())
-            .blur_radius(px(2.))
-            .inset(),
-    ]
-}
-
-fn glass_panel() -> gpui::Div {
+fn panel() -> gpui::Div {
     div()
         .flex_shrink_0()
-        .rounded(px(25.))
+        .rounded(px(14.))
         .border_1()
         .border_color(rgba(BORDER))
-        .bg(gradient(rgba(0x27272791), rgba(0x101010b5)))
-        .shadow(glass_shadow())
+        .bg(rgb(0x141517))
 }
 fn logo_image() -> Option<Arc<RenderImage>> {
     static LOGO: OnceLock<Option<Arc<RenderImage>>> = OnceLock::new();
@@ -139,6 +122,7 @@ pub struct Dashboard {
     profile_focus: [FocusHandle; 3],
     primary_focus: FocusHandle,
     startup_focus: FocusHandle,
+    caption_focus: [FocusHandle; 2],
     update_focus: FocusHandle,
     profile_test_focus: FocusHandle,
     recommendation_focus: FocusHandle,
@@ -211,6 +195,7 @@ impl Dashboard {
             profile_focus,
             primary_focus,
             startup_focus,
+            caption_focus: [12, 13].map(|index| cx.focus_handle().tab_index(index).tab_stop(true)),
             update_focus,
             profile_test_focus,
             recommendation_focus,
@@ -363,6 +348,71 @@ impl Dashboard {
                 "Profil seçildi. Bağlantı düğmesiyle uygulayabilirsiniz.".into();
         }
         cx.notify();
+    }
+
+    fn titlebar(&self) -> impl IntoElement {
+        div()
+            .flex()
+            .h(px(34.))
+            .flex_shrink_0()
+            .bg(rgb(0x08090a))
+            .border_b_1()
+            .border_color(rgba(BORDER))
+            .child(div().flex_1().window_control_area(WindowControlArea::Drag))
+            .children(
+                [
+                    (
+                        "minimize-window",
+                        "Simge durumuna küçült",
+                        "−",
+                        WindowControlArea::Min,
+                    ),
+                    (
+                        "close-window",
+                        "Tepsiye küçült",
+                        "×",
+                        WindowControlArea::Close,
+                    ),
+                ]
+                .into_iter()
+                .zip(&self.caption_focus)
+                .map(|((id, label, glyph, control), focus)| {
+                    div()
+                        .id(id)
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .track_focus(focus)
+                        .window_control_area(control)
+                        .w(px(44.))
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .border_1()
+                        .border_color(rgba(0x00000000))
+                        .text_size(px(17.))
+                        .text_color(rgb(MUTED_HEX))
+                        .hover(move |style| {
+                            style.bg(rgb(if id == "close-window" {
+                                0x4e242b
+                            } else {
+                                0x292b30
+                            }))
+                        })
+                        .focus_visible(|style| style.border_color(rgb(FOCUS)))
+                        .on_key_down(move |event, window, cx| {
+                            if is_activate_key(event) {
+                                if id == "close-window" {
+                                    crate::window::request_window_close();
+                                } else {
+                                    window.minimize_window();
+                                }
+                                cx.stop_propagation();
+                            }
+                        })
+                        .child(glyph)
+                }),
+            )
     }
 
     fn render_profile_test(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -548,7 +598,7 @@ impl Dashboard {
                         .border_color(rgba(BORDER))
                         .px(px(12.))
                         .py(px(6.))
-                        .bg(gradient(rgba(0x617c9375), rgba(0x2c4257b8)))
+                        .bg(gradient(rgba(0x617c9375), rgba(0x292b30ff)))
                         .text_size(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .cursor_pointer()
@@ -754,8 +804,6 @@ impl Render for Dashboard {
         let now = Instant::now();
         let reduced = cx.reduce_motion();
         let visible = window.is_visible();
-        let animate_bg = visible && !reduced;
-        let has_active_engine = snapshot.active.is_some();
         let mut animating = false;
         let tab = self.tab_slide.read(
             snapshot.selected.motor == Motor::Zapret,
@@ -804,7 +852,9 @@ impl Render for Dashboard {
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(0x030303))
+            .flex()
+            .flex_col()
+            .bg(gradient(rgb(0x111214), rgb(0x08090a)))
             .font_family("Segoe UI")
             .text_color(rgb(TEXT_HEX))
             .on_key_down(cx.listener(|_this, event: &KeyDownEvent, window, cx| {
@@ -821,17 +871,17 @@ impl Render for Dashboard {
                     cx.stop_propagation();
                 }
             }))
-            .child(ink_ocean_background(has_active_engine, animate_bg))
+            .child(self.titlebar())
             .child(
                 div()
                     .id("dashboard-content")
                     .relative()
-                    .size_full()
-
+                    .flex_1()
+                    .min_h_0()
                     .flex()
                     .flex_col()
-                    .px(px(26.))
-                    .pt(px(14.))
+                    .px(px(22.))
+                    .pt(px(13.))
                     .pb(px(12.))
                     .gap(px(9.))
                     .child(
@@ -848,7 +898,6 @@ impl Render for Dashboard {
                                     .border_1()
                                     .border_color(rgba(0xffffff2c))
                                     .bg(rgb(0x070707))
-                                    .shadow(glass_shadow())
                                     .when_some(self.logo.clone(), |style, logo| {
                                         style.child(
                                             img(ImageSource::Render(logo))
@@ -925,8 +974,7 @@ impl Render for Dashboard {
                                             .rounded_full()
                                             .border_1()
                                             .border_color(rgba(0xffffff35))
-                                            .bg(gradient(rgba(0x617c93bf), rgba(0x2c4257b8)))
-                                            .shadow(glass_shadow()),
+                                            .bg(gradient(rgb(0x3a3d44), rgb(0x292b30))),
                                     )
                                     .child(self.engine_tab(
                                         Motor::GoodbyeDpi,
@@ -938,7 +986,7 @@ impl Render for Dashboard {
                             ),
                     )
                     .child(
-                        glass_panel()
+                        panel()
                             .w_full()
                             .p(px(13.))
                             .flex()
@@ -947,97 +995,50 @@ impl Render for Dashboard {
                             .child(
                                 div()
                                     .flex()
-                                    .justify_between()
                                     .items_center()
+                                    .gap(px(12.))
+                                    .child(power_orb(glow, status_color))
                                     .child(
                                         div()
-                                            .text_size(px(13.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(rgb(MUTED_HEX))
-                                            .child("Bağlantı durumu"),
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .gap(px(3.))
+                                            .child(
+                                                div()
+                                                    .text_size(px(25.))
+                                                    .line_height(px(30.))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .child(heading),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.))
+                                                    .line_height(px(18.))
+                                                    .line_clamp(2)
+                                                    .text_color(rgb(MUTED_HEX))
+                                                    .child(description),
+                                            ),
                                     )
                                     .child(
                                         div()
+                                            .flex_shrink_0()
                                             .rounded_full()
-                                            .px(px(11.))
-                                            .py(px(4.))
+                                            .px(px(9.))
+                                            .py(px(3.))
                                             .border_1()
                                             .border_color(rgba(BORDER))
-                                            .bg(rgba(0x070d1699))
-                                            .text_size(px(12.))
+                                            .text_size(px(11.))
                                             .text_color(rgb(MUTED_HEX))
                                             .child(snapshot.selected.motor.version()),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .items_center()
-                                    .gap(px(7.))
-                                    .child(power_orb(glow, status_color))
-                                    .child(
-                                        div()
-                                            .text_size(px(30.))
-                                            .line_height(px(36.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(heading),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_center()
-                                            .text_size(px(13.))
-                                            .line_height(px(18.))
-                                            .text_color(rgb(MUTED_HEX))
-                                            .child(description),
-                                    ),
-                            )
                             .child(self.render_profiles(snapshot.selected, cx))
-                            .child(self.render_profile_test(cx))
-                            .child(
-                                div()
-                                    .id("primary-action")
-                                    .role(Role::Button)
-                                    .aria_label(snapshot.action_label)
-                                    .track_focus(&self.primary_focus)
-                                    .w_full()
-                                    .h(px(43.))
-                                    .rounded_full()
-                                    .border_1()
-                                    .border_color(mix(rgba(0xffffff95), rgba(0xffffff33), glow))
-                                    .bg(gradient(button_top, button_bottom))
-                                    .shadow(glass_shadow())
-                                    .flex()
-                                    .justify_center()
-                                    .items_center()
-                                    .cursor_pointer()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(15.))
-                                    .text_color(button_text)
-                                    .active(|style| style.bg(gradient(button_bottom, button_top)))
-                                    .focus_visible(|style| {
-                                        style.border_2().border_color(rgb(FOCUS))
-                                    })
-                                    .on_hover(cx.listener(|this, hovered, _, cx| {
-                                        this.hovering_action = *hovered;
-                                        cx.notify();
-                                    }))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.toggle_connection(cx)),
-                                    )
-                                    .on_key_down(cx.listener(
-                                        |this, event: &KeyDownEvent, _, cx| {
-                                            if is_activate_key(event) {
-                                                this.toggle_connection(cx);
-                                                cx.stop_propagation();
-                                            }
-                                        },
-                                    ))
-                                    .child(snapshot.action_label),
-                            ),
+                            .child(self.render_profile_test(cx)),
                     )
                     .child(
-                        glass_panel()
+                        panel()
                             .w_full()
                             .px(px(17.))
                             .py(px(9.))
@@ -1090,11 +1091,11 @@ impl Render for Dashboard {
                                     .border_color(mix(rgba(0xffffff29), rgba(0xaaffef91), switch))
                                     .bg(gradient(
                                         mix(
-                                            mix(rgb(0x394554), rgb(0x70d9c4), switch),
+                                            mix(rgb(0x37393e), rgb(0x70d9c4), switch),
                                             rgb(0xffffff),
                                             switch_hover * 0.12,
                                         ),
-                                        mix(rgb(0x1b2432), rgb(0x257f76), switch),
+                                        mix(rgb(0x25262a), rgb(0x257f76), switch),
                                     ))
                                     .cursor_pointer()
                                     .focus_visible(|style| style.border_color(rgb(FOCUS)))
@@ -1120,12 +1121,52 @@ impl Render for Dashboard {
                                             .rounded_full()
                                             .border_1()
                                             .border_color(rgba(0xffffff8c))
-                                            .bg(gradient(rgb(0xf4fbff), rgb(0xaebdcd)))
-                                            .shadow(glass_shadow()),
+                                            .bg(gradient(rgb(0xf4fbff), rgb(0xaebdcd))),
                                     ),
                             ),
                     )
                     .child(self.render_update(cx))
+                    .child(div().flex_1().min_h_0())
+                    .child(
+                        div()
+                            .id("primary-action")
+                            .role(Role::Button)
+                            .aria_label(snapshot.action_label)
+                            .track_focus(&self.primary_focus)
+                            .w_full()
+                            .h(px(43.))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(mix(rgba(0xffffff95), rgba(0xffffff33), glow))
+                            .bg(gradient(button_top, button_bottom))
+                            .flex()
+                            .justify_center()
+                            .items_center()
+                            .cursor_pointer()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(15.))
+                            .text_color(button_text)
+                            .active(|style| style.bg(gradient(button_bottom, button_top)))
+                            .focus_visible(|style| {
+                                style.border_2().border_color(rgb(FOCUS))
+                            })
+                            .on_hover(cx.listener(|this, hovered, _, cx| {
+                                this.hovering_action = *hovered;
+                                cx.notify();
+                            }))
+                            .on_click(
+                                cx.listener(|this, _, _, cx| this.toggle_connection(cx)),
+                            )
+                            .on_key_down(cx.listener(
+                                |this, event: &KeyDownEvent, _, cx| {
+                                    if is_activate_key(event) {
+                                        this.toggle_connection(cx);
+                                        cx.stop_propagation();
+                                    }
+                                },
+                            ))
+                            .child(snapshot.action_label),
+                    )
                     .child(if let Some(error) = snapshot.error {
                         div()
                             .w_full()
@@ -1158,10 +1199,11 @@ impl Render for Dashboard {
 }
 
 fn power_orb(glow: f32, status: Rgba) -> impl IntoElement {
-    let highlight = mix(rgb(0x6b839d), status, glow);
+    let highlight = mix(rgb(0x999ca4), status, glow);
     let rim = mix(rgba(0xffffff22), highlight, glow * 0.42);
     div()
-        .size(px(70.))
+        .flex_shrink_0()
+        .size(px(64.))
         .relative()
         .flex()
         .items_center()
@@ -1181,10 +1223,9 @@ fn power_orb(glow: f32, status: Rgba) -> impl IntoElement {
                 .border_1()
                 .border_color(rim)
                 .bg(gradient(
-                    mix(rgb(0x344759), rgb(0x2d6664), glow),
-                    mix(rgb(0x121e2c), rgb(0x123735), glow),
+                    mix(rgb(0x33353b), rgb(0x2d6664), glow),
+                    mix(rgb(0x191a1e), rgb(0x123735), glow),
                 ))
-                .shadow(glass_shadow())
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1282,230 +1323,4 @@ fn is_activate_key(event: &KeyDownEvent) -> bool {
         && !event.keystroke.modifiers.alt
         && !event.keystroke.modifiers.platform
         && matches!(event.keystroke.key.as_str(), "enter" | "space")
-}
-
-fn ink_ocean_background(has_active_engine: bool, animate: bool) -> impl IntoElement {
-    let container = div().absolute().inset_0().overflow_hidden();
-    if animate {
-        container
-            .with_animation(
-                "ink-ocean",
-                Animation::new(INK_CYCLE).repeat().with_max_fps(INK_MAX_FPS),
-                move |container, delta| {
-                    container.child(
-                        canvas(
-                            |_, _, _| (),
-                            move |bounds, _, window, _| {
-                                paint_ink_ocean(bounds, delta, has_active_engine, window);
-                            },
-                        )
-                        .size_full(),
-                    )
-                },
-            )
-            .into_any_element()
-    } else {
-        container
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        paint_ink_ocean(bounds, INK_STATIC_DELTA, has_active_engine, window);
-                    },
-                )
-                .size_full(),
-            )
-            .into_any_element()
-    }
-}
-
-fn paint_ink_ocean(
-    bounds: Bounds<Pixels>,
-    delta: f32,
-    has_active_engine: bool,
-    window: &mut Window,
-) {
-    let phase = delta * TAU;
-    let drift_a = phase.sin();
-    let drift_b = (phase + 1.85).cos();
-    let drift_c = (phase * 2.0 - 0.75).sin();
-    let drift_d = (phase - 1.15).sin();
-
-    // Deep black base with a slow, calm diagonal luminance shift.
-    let base_angle = 152.0 + drift_a * 11.0;
-    let base_top = if has_active_engine {
-        rgb(0x101010)
-    } else {
-        rgb(0x0c0c0c)
-    };
-    let base_bottom = rgb(0x030303);
-    window.paint_quad(quad(
-        bounds,
-        px(0.0),
-        linear_gradient(
-            base_angle,
-            linear_color_stop(base_top, 0.0),
-            linear_color_stop(base_bottom, 1.0),
-        )
-        .color_space(ColorSpace::Oklab),
-        px(0.0),
-        gpui::transparent_black(),
-        Default::default(),
-    ));
-
-    let x0 = bounds.origin.x;
-    let y0 = bounds.origin.y;
-    let w = bounds.size.width;
-    let h = bounds.size.height;
-    let pt = |nx: f32, ny: f32| point(x0 + w * nx, y0 + h * ny);
-
-    // Layer 1: Upper charcoal ink swell.
-    let mut swell = PathBuilder::fill();
-    swell.move_to(pt(-0.08, 0.25 + drift_a * 0.04));
-    swell.cubic_bezier_to(
-        pt(0.54 + drift_b * 0.06, 0.16 + drift_c * 0.03),
-        pt(0.18, 0.05 + drift_b * 0.05),
-        pt(0.36, 0.30 - drift_a * 0.04),
-    );
-    swell.cubic_bezier_to(
-        pt(1.08, 0.23 - drift_a * 0.04),
-        pt(0.74, 0.03 + drift_a * 0.05),
-        pt(0.92, 0.31 + drift_b * 0.04),
-    );
-    swell.line_to(pt(1.08, -0.05));
-    swell.line_to(pt(-0.08, -0.05));
-    swell.close();
-    if let Ok(path) = swell.build() {
-        let top_tint = if has_active_engine {
-            rgba(0xa0a0a044)
-        } else {
-            rgba(0x85858538)
-        };
-        window.paint_path(
-            path,
-            linear_gradient(
-                186.0 + drift_b * 12.0,
-                linear_color_stop(top_tint, 0.0),
-                linear_color_stop(rgba(0x05050500), 1.0),
-            )
-            .color_space(ColorSpace::Oklab),
-        );
-    }
-
-    // Layer 2: Mid-canvas flowing silver ink ribbon behind the main glass card.
-    let mut ribbon = PathBuilder::fill();
-    ribbon.move_to(pt(-0.08, 0.44 + drift_b * 0.05));
-    ribbon.cubic_bezier_to(
-        pt(0.52 + drift_a * 0.05, 0.38 - drift_b * 0.04),
-        pt(0.16, 0.26 + drift_a * 0.05),
-        pt(0.36, 0.52 + drift_c * 0.04),
-    );
-    ribbon.cubic_bezier_to(
-        pt(1.08, 0.35 + drift_a * 0.05),
-        pt(0.72, 0.22 - drift_a * 0.05),
-        pt(0.90, 0.48 - drift_b * 0.04),
-    );
-    ribbon.line_to(pt(1.08, 0.69 + drift_b * 0.04));
-    ribbon.cubic_bezier_to(
-        pt(0.48 - drift_a * 0.05, 0.74 + drift_a * 0.04),
-        pt(0.84, 0.82 - drift_c * 0.04),
-        pt(0.66, 0.60 + drift_b * 0.05),
-    );
-    ribbon.cubic_bezier_to(
-        pt(-0.08, 0.71 - drift_a * 0.04),
-        pt(0.28, 0.86 + drift_b * 0.04),
-        pt(0.10, 0.62 - drift_a * 0.05),
-    );
-    ribbon.close();
-    if let Ok(path) = ribbon.build() {
-        let mid_tint = if has_active_engine {
-            rgba(0xd0d0d056)
-        } else {
-            rgba(0xbababa43)
-        };
-        window.paint_path(
-            path,
-            linear_gradient(
-                118.0 + drift_a * 14.0,
-                linear_color_stop(mid_tint, 0.0),
-                linear_color_stop(rgba(0x08080800), 1.0),
-            )
-            .color_space(ColorSpace::Oklab),
-        );
-    }
-
-    // Layer 3: Soft counter-flowing pale ink plume for layered depth.
-    let mut plume = PathBuilder::fill();
-    plume.move_to(pt(-0.08, 0.62 - drift_d * 0.04));
-    plume.cubic_bezier_to(
-        pt(0.56 - drift_b * 0.05, 0.54 + drift_a * 0.04),
-        pt(0.20, 0.46 - drift_c * 0.04),
-        pt(0.38, 0.68 + drift_d * 0.04),
-    );
-    plume.cubic_bezier_to(
-        pt(1.08, 0.56 + drift_d * 0.04),
-        pt(0.76, 0.44 + drift_b * 0.04),
-        pt(0.92, 0.66 - drift_a * 0.04),
-    );
-    plume.line_to(pt(1.08, 0.86 - drift_a * 0.03));
-    plume.cubic_bezier_to(
-        pt(0.46 + drift_d * 0.05, 0.88 - drift_b * 0.04),
-        pt(0.82, 0.94 + drift_a * 0.03),
-        pt(0.64, 0.76 - drift_c * 0.04),
-    );
-    plume.cubic_bezier_to(
-        pt(-0.08, 0.84 + drift_b * 0.04),
-        pt(0.26, 0.94 - drift_d * 0.03),
-        pt(0.12, 0.78 + drift_a * 0.04),
-    );
-    plume.close();
-    if let Ok(path) = plume.build() {
-        let plume_tint = if has_active_engine {
-            rgba(0xb8b8b832)
-        } else {
-            rgba(0x9c9c9c27)
-        };
-        window.paint_path(
-            path,
-            linear_gradient(
-                244.0 + drift_d * 14.0,
-                linear_color_stop(plume_tint, 0.0),
-                linear_color_stop(rgba(0x07070700), 1.0),
-            )
-            .color_space(ColorSpace::Oklab),
-        );
-    }
-
-    // Layer 4: Lower monochrome undertow anchoring the bottom of the window.
-    let mut undertow = PathBuilder::fill();
-    undertow.move_to(pt(-0.08, 0.79 - drift_b * 0.04));
-    undertow.cubic_bezier_to(
-        pt(0.50 - drift_a * 0.06, 0.84 + drift_c * 0.03),
-        pt(0.20, 0.70 + drift_a * 0.05),
-        pt(0.34, 0.92 - drift_b * 0.04),
-    );
-    undertow.cubic_bezier_to(
-        pt(1.08, 0.75 + drift_b * 0.04),
-        pt(0.70, 0.73 + drift_b * 0.05),
-        pt(0.88, 0.90 - drift_a * 0.04),
-    );
-    undertow.line_to(pt(1.08, 1.06));
-    undertow.line_to(pt(-0.08, 1.06));
-    undertow.close();
-    if let Ok(path) = undertow.build() {
-        let bottom_tint = if has_active_engine {
-            rgba(0xa0a0a04b)
-        } else {
-            rgba(0x8585853b)
-        };
-        window.paint_path(
-            path,
-            linear_gradient(
-                14.0 + drift_c * 10.0,
-                linear_color_stop(bottom_tint, 0.0),
-                linear_color_stop(rgba(0x03030300), 1.0),
-            )
-            .color_space(ColorSpace::Oklab),
-        );
-    }
 }

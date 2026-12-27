@@ -33,9 +33,9 @@ use windows_sys::Win32::{
             MSGFLT_ALLOW, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
             RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_RESTORE, SW_SHOW,
             SendMessageW, SetForegroundWindow, ShowWindow, TPM_RIGHTBUTTON, TrackPopupMenu,
-            UnregisterClassW, WM_APP, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY, WM_ENDSESSION,
-            WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETICON, WNDCLASSW,
-            WS_EX_TOOLWINDOW,
+            UnregisterClassW, WM_APP, WM_CLOSE, WM_COMMAND, WM_CONTEXTMENU, WM_DESTROY,
+            WM_ENDSESSION, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_SETICON,
+            WNDCLASSW, WS_EX_TOOLWINDOW,
         },
     },
 };
@@ -292,6 +292,12 @@ fn show_gpui_window() {
                 });
             })
             .detach();
+    }
+}
+
+pub fn request_window_close() {
+    if let Some(hwnd) = with_bridge(|bridge| bridge.gpui_hwnd).filter(|hwnd| !hwnd.is_null()) {
+        unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
     }
 }
 
@@ -693,7 +699,7 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(TitlebarOptions {
                     title: Some(TITLE.into()),
-                    appears_transparent: false,
+                    appears_transparent: true,
                     traffic_light_position: None,
                 }),
                 focus: show_initially,
