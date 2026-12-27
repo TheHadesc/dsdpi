@@ -1,11 +1,13 @@
-# DSDPİ
+<img src="assets/zdpi.svg" width="72" alt="ZDPİ">
 
-DSDPİ, Windows 10 ve 11 x64 için Rust ile yazılmış bir GoodbyeDPI ve Zapret 2 bağlantı yöneticisidir. Arayüz [GPUI](https://gpui.rs/) 0.3.0 ve Windows'un DirectX 11 grafik altyapısını kullanır.
+# ZDPİ
+
+ZDPİ, Windows 10 ve 11 x64 için Rust ile yazılmış bir GoodbyeDPI ve Zapret 2 bağlantı yöneticisidir. Arayüz [GPUI](https://gpui.rs/) 0.3.0 ve Windows'un DirectX 11 grafik altyapısını kullanır.
 
 ## Kurulum ve kullanım
 
-1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.4.1-windows-x64-setup.exe` dosyasını indirip çalıştırın.
-2. Başlat menüsünden **DSDPİ**’yi açın ve WinDivert sürücüsünü yüklemek için gereken Windows yönetici onayını verin.
+1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.4.2-windows-x64-setup.exe` dosyasını indirip çalıştırın.
+2. Başlat menüsünden **ZDPİ**’yi açın ve WinDivert sürücüsünü yüklemek için gereken Windows yönetici onayını verin.
 3. **GoodbyeDPI** veya **Zapret 2** sekmesini ve bağlantı profilini seçip **Bağlantıyı başlat** düğmesine tıklayın. Her internet sağlayıcısında etkinlik değişebilir.
 4. Küçültme ve kapatma düğmeleri uygulamayı sistem tepsisine alır ve bağlantıyı etkin bırakır. Tepsi simgesinden pencereyi tekrar açabilirsiniz. Tepsi menüsündeki **Çıkış** bağlantıyı durdurur ve uygulamayı kapatır.
 
@@ -21,7 +23,7 @@ DSDPİ, Windows 10 ve 11 x64 için Rust ile yazılmış bir GoodbyeDPI ve Zapret
 
 Seçilen profil **Bu profile geç** düğmesiyle uygulanır. Mevcut motor tamamen durdurulduktan sonra yeni profil başlar. Windows başlangıç seçeneği etkinleştirildiğinde seçili motor ve profil kaydedilir.
 
-HTTPS adresini profil seçeneklerinin altındaki alana girin ve **Uygun profili bul** düğmesine basın. DSDPİ önce motorsuz erişimi kontrol eder. Ardından gerektiğinde Hafif, Dengeli ve Kapsamlı profilleri sırayla dener. İki başarılı HTTPS yanıtı veren ilk profili önerir. Test geçici bağlantı kesintisine yol açabilir. Test tamamlandığında veya iptal edildiğinde önceki motor ve profil geri yüklenir. **Profili seç** öneriyi seçer. Bağlantı düğmesi seçili profili uygular. Sonuç test edilen adres ve HTTPS üzerinden TCP erişimi için geçerlidir.
+HTTPS adresini profil seçeneklerinin altındaki alana girin ve **Uygun profili bul** düğmesine basın. ZDPİ önce motorsuz erişimi kontrol eder. Ardından gerektiğinde Hafif, Dengeli ve Kapsamlı profilleri sırayla dener. İki başarılı HTTPS yanıtı veren ilk profili önerir. Test geçici bağlantı kesintisine yol açabilir. Test tamamlandığında veya iptal edildiğinde önceki motor ve profil geri yüklenir. **Profili seç** öneriyi seçer. Bağlantı düğmesi seçili profili uygular. Sonuç test edilen adres ve HTTPS üzerinden TCP erişimi için geçerlidir.
 
 ## Araçlar
 
@@ -35,23 +37,23 @@ HTTPS adresini profil seçeneklerinin altındaki alana girin ve **Uygun profili 
 
 ## Windows ayarları ve bağlantı
 
-**Windows DNS → Cloudflare DoH · Aç** seçeneği, etkin fiziksel ağ bağdaştırıcısına IPv4 DNS sunucuları olarak `1.1.1.1` ve `1.0.0.1` adreslerini elle atar. Her iki adres için HTTPS üzerinden DNS kullanılır. Ayar motorlardan bağımsızdır ve DSDPİ’den çıkınca, güncelleme sırasında veya Windows yeniden başladığında korunur.
+**Windows DNS → Cloudflare DoH · Aç** seçeneği, etkin fiziksel ağ bağdaştırıcısına IPv4 DNS sunucuları olarak `1.1.1.1` ve `1.0.0.1` adreslerini elle atar. Her iki adres için HTTPS üzerinden DNS kullanılır. Ayar motorlardan bağımsızdır ve ZDPİ’den çıkınca, güncelleme sırasında veya Windows yeniden başladığında korunur.
 
-**Kapat** önceki IPv4 DNS ayarlarını geri yükler. Cloudflare zaten Windows üzerinden ayarlanmışsa ve DSDPİ yedeği yoksa **Otomatik DNS’e dön** düğmesi IPv4 DNS atamasını DHCP’ye bırakır. Ayarı kaldırmak istiyorsanız uygulamayı silmeden önce kapatın.
+**Kapat** önceki IPv4 DNS ayarlarını geri yükler. Cloudflare zaten Windows üzerinden ayarlanmışsa ve ZDPİ yedeği yoksa **Otomatik DNS’e dön** düğmesi IPv4 DNS atamasını DHCP’ye bırakır. Ayarı kaldırmak istiyorsanız uygulamayı silmeden önce kapatın.
 
-Windows’un yerleşik DoH desteği, yönetici izni ve tek bir fiziksel varsayılan IPv4 bağlantısı gerekir. DSDPİ etkinleştirmeden önce Cloudflare erişimini kontrol eder, DNS ayarlarını yedekler ve doğrulama başarısız olursa geri yüklemeyi dener. IPv6 ve uygulamaların kendi DNS tercihleri ayrı çalışır.
+Windows’un yerleşik DoH desteği, yönetici izni ve tek bir fiziksel varsayılan IPv4 bağlantısı gerekir. ZDPİ etkinleştirmeden önce Cloudflare erişimini kontrol eder, DNS ayarlarını yedekler ve doğrulama başarısız olursa geri yüklemeyi dener. IPv6 ve uygulamaların kendi DNS tercihleri ayrı çalışır.
 
-DSDPİ proxy, güvenlik duvarı ve hosts dosyası ayarlarını değiştirmez. Motorlar kendi klasörlerindeki dosyaları kullanır. GoodbyeDPI profillerinde DNS yönlendirme seçenekleri bulunmaz. Zapret 2’nin WinDivert filtreleri yerel ağ ve geri döngü trafiğini hariç tutar.
+ZDPİ proxy, güvenlik duvarı ve hosts dosyası ayarlarını değiştirmez. Motorlar kendi klasörlerindeki dosyaları kullanır. GoodbyeDPI profillerinde DNS yönlendirme seçenekleri bulunmaz. Zapret 2’nin WinDivert filtreleri yerel ağ ve geri döngü trafiğini hariç tutar.
 
-WinDivert, motor çalışırken ağ paketlerini işler. Motor işlemleri sonlanınca DSDPİ'nin kullandığı paket filtreleri kapanır. Paylaşılan WinDivert sürücüsü Windows'ta yeniden başlatmaya kadar yüklü kalabilir. Uygulama başka WinDivert kullanıcılarının sürücüsünü, hizmetini veya ağ ayarlarını silmez. [WinDivert belgeleri](https://reqrypt.org/windivert-doc.html#uninstalling)
+WinDivert, motor çalışırken ağ paketlerini işler. Motor işlemleri sonlanınca ZDPİ'nin kullandığı paket filtreleri kapanır. Paylaşılan WinDivert sürücüsü Windows'ta yeniden başlatmaya kadar yüklü kalabilir. Uygulama başka WinDivert kullanıcılarının sürücüsünü, hizmetini veya ağ ayarlarını silmez. [WinDivert belgeleri](https://reqrypt.org/windivert-doc.html#uninstalling)
 
-**Windows açılışında başlat** seçeneği varsayılan olarak kapalıdır. Açtığınızda DSDPİ, seçeneği etkinleştiren yönetici hesabı oturum açınca tepside başlar ve o sekmedeki motoru çalıştırır. Başlangıç ayarı için Windows Görev Zamanlayıcı kullanılır.
+**Windows açılışında başlat** seçeneği varsayılan olarak kapalıdır. Açtığınızda ZDPİ, seçeneği etkinleştiren yönetici hesabı oturum açınca tepside başlar ve o sekmedeki motoru çalıştırır. Başlangıç ayarı için Windows Görev Zamanlayıcı kullanılır.
 
 Kurulum Windows’un **Yüklü uygulamalar** ekranından kaldırılabilir. Güncelleme veya kaldırma öncesinde tepsi menüsünden **Çıkış**’ı seçin.
 
 ## Otomatik güncelleme
 
-DSDPİ açılışta GitHub Releases üzerinden en yeni kararlı sürümü arka planda kontrol eder. Yeni sürüm bulunduğunda **İndir ve kur** düğmesi görünür. Uygulama kurulum paketinin boyutunu ve GitHub tarafından sağlanan SHA-256 özetini doğrular, etkin motoru güvenli şekilde durdurur ve normal kurulum sihirbazını açar. İnternet erişimi veya dosya doğrulaması başarısız olursa mevcut sürüm kullanılmaya devam eder. Güncellemeler imzasız kurulum paketleri olduğu için yalnızca resmi DSDPİ GitHub deposundan indirilir.
+ZDPİ açılışta GitHub Releases üzerinden en yeni kararlı sürümü arka planda kontrol eder. Yeni sürüm bulunduğunda **İndir ve kur** düğmesi görünür. Uygulama kurulum paketinin boyutunu ve GitHub tarafından sağlanan SHA-256 özetini doğrular, etkin motoru güvenli şekilde durdurur ve normal kurulum sihirbazını açar. İnternet erişimi veya dosya doğrulaması başarısız olursa mevcut sürüm kullanılmaya devam eder. Güncellemeler imzasız kurulum paketleri olduğu için yalnızca resmi ZDPİ GitHub deposundan indirilir.
 
 ## Kurulum paketini derleme
 
@@ -69,10 +71,10 @@ rustup target add x86_64-pc-windows-gnullvm
 ./installer/build.sh
 ```
 
-Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/dsdpi-0.4.1-windows-x64-setup.exe` paketine ekler. Linux betiğinde `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
+Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/dsdpi-0.4.2-windows-x64-setup.exe` paketine ekler. Linux betiğinde `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
 
 Windows üzerinde `cargo test --locked` komutu, ağ trafiğine müdahale etmeden örnek alt işlemlerle motor sahipliği ve kapanışını test eder. Gerçek bağlantı testlerinde başlatma, durdurma, küçültüp tepsiden yeniden açma, pencereyi kapatma, oturum açılışında başlatma ve kaldırma akışlarını kontrol edin. Kurulum ve uygulama bu sürümde imzasızdır.
 
 ## Lisans
 
-DSDPİ kaynak kodu [MIT lisansı](LICENSE) ile yayımlanır. Kurulum paketindeki üçüncü taraf bileşenlerin kendi lisansları geçerlidir. [Üçüncü taraf bileşenler](installer/THIRD-PARTY.txt)
+ZDPİ kaynak kodu [MIT lisansı](LICENSE) ile yayımlanır. Kurulum paketindeki üçüncü taraf bileşenlerin kendi lisansları geçerlidir. [Üçüncü taraf bileşenler](installer/THIRD-PARTY.txt)

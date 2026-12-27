@@ -45,7 +45,7 @@ use crate::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::MF_GRAYED;
 
-const TITLE: &str = "DSDPİ";
+const TITLE: &str = "ZDPİ";
 const CLASS: &str = "dsdpi.MainWindow";
 const MUTEX: &str = "Global\\dsdpi.Application";
 const TRAY_EVENT: u32 = WM_APP + 1;
@@ -180,19 +180,15 @@ fn delete_tray(window: HWND) {
 
 fn tray_tip(controller: &Controller) -> String {
     if controller.error.is_some() {
-        "DSDPİ · Dikkat gerekiyor".to_owned()
+        "ZDPİ · Dikkat gerekiyor".to_owned()
     } else if controller.testing {
-        "DSDPİ · Profil testi sürüyor".to_owned()
+        "ZDPİ · Profil testi sürüyor".to_owned()
     } else if controller.started.is_some() {
-        "DSDPİ · Başlatılıyor".to_owned()
+        "ZDPİ · Başlatılıyor".to_owned()
     } else if let Some(profile) = controller.active_profile() {
-        format!(
-            "DSDPİ · {} · {}",
-            profile.motor.name(),
-            profile.level.name()
-        )
+        format!("ZDPİ · {} · {}", profile.motor.name(), profile.level.name())
     } else {
-        "DSDPİ · Bağlantı kapalı".to_owned()
+        "ZDPİ · Bağlantı kapalı".to_owned()
     }
 }
 
@@ -463,7 +459,7 @@ fn tray_menu(host_hwnd: HWND) {
         if menu.is_null() {
             return;
         }
-        AppendMenuW(menu, MF_STRING, OPEN, wide("DSDPİ’yi aç").as_ptr());
+        AppendMenuW(menu, MF_STRING, OPEN, wide("ZDPİ’yi aç").as_ptr());
         AppendMenuW(menu, MF_STRING | flags, TRAY_TOGGLE, wide(&label).as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, EXIT, wide("Çıkış").as_ptr());
@@ -1002,7 +998,7 @@ pub fn run(startup: bool, profile: Profile, explicit_level: bool) {
         unsafe {
             MessageBoxW(
                 null_mut(),
-                wide(&format!("DSDPİ açılamadı. {error}")).as_ptr(),
+                wide(&format!("ZDPİ açılamadı. {error}")).as_ptr(),
                 wide(TITLE).as_ptr(),
                 MB_OK | MB_ICONERROR,
             );
@@ -1017,25 +1013,18 @@ mod tests {
     #[test]
     fn write_tip_nul_terminates_and_truncates_safely() {
         let mut buf = [0xFFFFu16; 8];
-        write_tip(&mut buf, "DSDPİ");
+        write_tip(&mut buf, "ZDPİ");
         assert_eq!(
-            &buf[..6],
-            &[
-                b'D' as u16,
-                b'S' as u16,
-                b'D' as u16,
-                b'P' as u16,
-                'İ' as u16,
-                0
-            ]
+            &buf[..5],
+            &[b'Z' as u16, b'D' as u16, b'P' as u16, 'İ' as u16, 0]
         );
 
         let mut small = [0xFFFFu16; 4];
-        write_tip(&mut small, "DSDPİ · Bağlantı");
-        assert_eq!(small, [b'D' as u16, b'S' as u16, b'D' as u16, 0]);
+        write_tip(&mut small, "ZDPİ · Bağlantı");
+        assert_eq!(small, [b'Z' as u16, b'D' as u16, b'P' as u16, 0]);
 
         let mut empty = [];
-        write_tip(&mut empty, "DSDPİ");
+        write_tip(&mut empty, "ZDPİ");
     }
 
     #[test]

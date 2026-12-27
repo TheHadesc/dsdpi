@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>ZDPİ</title>
+  <rect width="64" height="64" rx="14" fill="#D97757"/>
+  <path d="M14 17H47V23H39.5V29H32V35H24.5V41H17V47H50"
+        fill="none" stroke="#FFF9F2" stroke-width="6.5"/>
+</svg>

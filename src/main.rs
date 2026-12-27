@@ -39,5 +39,5 @@ fn main() {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("DSDPİ, Windows 10 ve 11 (x64) için geliştirilmiştir.");
+    eprintln!("ZDPİ, Windows 10 ve 11 (x64) için geliştirilmiştir.");
 }

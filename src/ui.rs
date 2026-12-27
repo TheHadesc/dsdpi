@@ -25,7 +25,7 @@ use crate::{
     update::{self, Release},
 };
 
-const LOGO_PNG: &[u8] = include_bytes!("../assets/dsdpi-logo.png");
+const LOGO_PNG: &[u8] = include_bytes!("../assets/zdpi.png");
 const TEXT_HEX: u32 = 0xf1f0ee;
 const MUTED_HEX: u32 = 0xa9a9ad;
 const ACCENT: u32 = 0xd97757;
@@ -595,7 +595,7 @@ impl Dashboard {
         let (label, detail, action) = match &self.update_status {
             UpdateStatus::Checking => ("Güncelleme kontrol ediliyor…".to_owned(), None, None),
             UpdateStatus::Current => (
-                format!("DSDPİ {} · Güncel", env!("CARGO_PKG_VERSION")),
+                format!("ZDPİ {} · Güncel", env!("CARGO_PKG_VERSION")),
                 None,
                 Some("Kontrol et"),
             ),
@@ -1011,17 +1011,11 @@ impl Render for Dashboard {
                                         div()
                                             .size(px(48.))
                                             .flex_shrink_0()
-                                            .rounded_full()
-                                            .overflow_hidden()
-                                            .border_1()
-                                            .border_color(rgba(0xffffff2c))
-                                            .bg(rgb(0x070707))
                                             .when_some(self.logo.clone(), |style, logo| {
                                                 style.child(
                                                     img(ImageSource::Render(logo))
                                                         .size_full()
-                                                        .rounded_full()
-                                                        .object_fit(ObjectFit::Cover),
+                                                        .object_fit(ObjectFit::Contain),
                                                 )
                                             }),
                                     )
@@ -1034,7 +1028,7 @@ impl Render for Dashboard {
                                                     .text_size(px(25.))
                                                     .line_height(px(30.))
                                                     .font_weight(FontWeight::BOLD)
-                                                    .child("DSDPİ"),
+                                                    .child("ZDPİ"),
                                             )
                                             .child(
                                                 div()

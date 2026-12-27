@@ -83,7 +83,7 @@ fn install_dir() -> io::Result<PathBuf> {
     let current = env::current_exe()?.canonicalize()?;
     if current != root.canonicalize()?.join("dsdpi.exe") {
         return Err(io::Error::other(
-            "Otomatik güncelleme yalnızca kurulu DSDPİ için kullanılabilir.",
+            "Otomatik güncelleme yalnızca kurulu ZDPİ için kullanılabilir.",
         ));
     }
     Ok(root)

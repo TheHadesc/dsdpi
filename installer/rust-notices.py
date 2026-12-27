@@ -22,7 +22,7 @@ def main():
             if any(kind["kind"] is None for kind in dependency["dep_kinds"]):
                 pending.append(dependency["pkg"])
 
-    lines = ["DSDPİ Rust dependency license notices", ""]
+    lines = ["ZDPİ Rust dependency license notices", ""]
     for package_id in sorted(included - {root}, key=lambda key: (packages[key]["name"], packages[key]["version"])):
         package = packages[package_id]
         directory = Path(package["manifest_path"]).parent

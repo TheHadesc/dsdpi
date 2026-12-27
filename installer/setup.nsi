@@ -1,15 +1,15 @@
 Unicode true
-Name "DSDPİ"
-OutFile "..\dist\dsdpi-0.4.1-windows-x64-setup.exe"
+Name "ZDPİ"
+OutFile "..\dist\dsdpi-0.4.2-windows-x64-setup.exe"
 InstallDir "$PROGRAMFILES64\dsdpi"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
 AllowSkipFiles off
-VIProductVersion "0.4.1.0"
-VIAddVersionKey /LANG=1055 "ProductName" "DSDPİ"
-VIAddVersionKey /LANG=1055 "FileDescription" "DSDPİ Kurulum Programı"
-VIAddVersionKey /LANG=1055 "FileVersion" "0.4.1"
-VIAddVersionKey /LANG=1055 "LegalCopyright" "DSDPİ"
+VIProductVersion "0.4.2.0"
+VIAddVersionKey /LANG=1055 "ProductName" "ZDPİ"
+VIAddVersionKey /LANG=1055 "FileDescription" "ZDPİ Kurulum Programı"
+VIAddVersionKey /LANG=1055 "FileVersion" "0.4.2"
+VIAddVersionKey /LANG=1055 "LegalCopyright" "ZDPİ"
 
 !ifndef APP_EXE
     !define APP_EXE "..\target\x86_64-pc-windows-gnullvm\release\dsdpi.exe"
@@ -39,12 +39,12 @@ Var ApplicationGuard
     System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\dsdpi.Application") p .r0 ?e'
     Pop $1
     ${If} $0 == 0
-        MessageBox MB_OK|MB_ICONEXCLAMATION "DSDPİ'nin kapalı olduğu doğrulanamadı. Kurulumu yeniden deneyin."
+        MessageBox MB_OK|MB_ICONEXCLAMATION "ZDPİ'nin kapalı olduğu doğrulanamadı. Kurulumu yeniden deneyin."
         Abort
     ${EndIf}
     ${If} $1 == 183
         System::Call 'kernel32::CloseHandle(p r0)'
-        MessageBox MB_OK|MB_ICONEXCLAMATION "Devam etmek için DSDPİ sistem tepsisi menüsünden Çıkış’ı seçin."
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Devam etmek için ZDPİ sistem tepsisi menüsünden Çıkış’ı seçin."
         Abort
     ${EndIf}
     StrCpy $ApplicationGuard $0
@@ -58,7 +58,7 @@ Var ApplicationGuard
 Function .onInit
     ${IfNot} ${IsNativeAMD64}
     ${OrIfNot} ${AtLeastWin10}
-        MessageBox MB_OK|MB_ICONSTOP "DSDPİ, 64 bit Windows 10 veya Windows 11 gerektirir."
+        MessageBox MB_OK|MB_ICONSTOP "ZDPİ, 64 bit Windows 10 veya Windows 11 gerektirir."
         Abort
     ${EndIf}
     ; Updater waits for the old app process to exit and release its executable.
@@ -71,7 +71,7 @@ Function .onInit
             System::Call 'kernel32::WaitForSingleObject(p r1, i 15000) i .r2'
             System::Call 'kernel32::CloseHandle(p r1)'
             ${If} $2 != 0
-                MessageBox MB_OK|MB_ICONEXCLAMATION "DSDPİ henüz kapanmadı. Güncellemeyi tekrar deneyin."
+                MessageBox MB_OK|MB_ICONEXCLAMATION "ZDPİ henüz kapanmadı. Güncellemeyi tekrar deneyin."
                 Abort
             ${EndIf}
         ${EndIf}
@@ -84,7 +84,7 @@ Function un.onInit
     !insertmacro AcquireApplicationGuard
 FunctionEnd
 
-Section "DSDPİ"
+Section "ZDPİ"
     SetRegView 64
     SetShellVarContext all
     SetOutPath "$INSTDIR\engine"
@@ -111,16 +111,18 @@ Section "DSDPİ"
     File /oname=dsdpi.exe "${APP_EXE}"
     Delete "$SMPROGRAMS\dsdpi\dsdpi.lnk"
     RMDir "$SMPROGRAMS\dsdpi"
-    CreateDirectory "$SMPROGRAMS\DSDPİ"
-    CreateShortcut "$SMPROGRAMS\DSDPİ\DSDPİ.lnk" "$INSTDIR\dsdpi.exe"
+    Delete "$SMPROGRAMS\DSDPİ\DSDPİ.lnk"
+    RMDir "$SMPROGRAMS\DSDPİ"
+    CreateDirectory "$SMPROGRAMS\ZDPİ"
+    CreateShortcut "$SMPROGRAMS\ZDPİ\ZDPİ.lnk" "$INSTDIR\dsdpi.exe"
     WriteUninstaller "$INSTDIR\Uninstall.exe"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayName" "DSDPİ"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayVersion" "0.4.1"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayName" "ZDPİ"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayVersion" "0.4.2"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "DisplayIcon" "$INSTDIR\dsdpi.exe"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "UninstallString" '"$INSTDIR\Uninstall.exe"'
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "NoModify" 1
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\dsdpi" "NoRepair" 1
-    ; The finish-page Run checkbox may now launch DSDPİ.
+    ; The finish-page Run checkbox may now launch ZDPİ.
     !insertmacro ReleaseApplicationGuard
 SectionEnd
 
@@ -131,8 +133,8 @@ Section "Uninstall"
     nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /F /TN dsdpi'
     Pop $0
     ${EnableX64FSRedirection}
-    Delete "$SMPROGRAMS\DSDPİ\DSDPİ.lnk"
-    RMDir "$SMPROGRAMS\DSDPİ"
+    Delete "$SMPROGRAMS\ZDPİ\ZDPİ.lnk"
+    RMDir "$SMPROGRAMS\ZDPİ"
     Delete "$INSTDIR\dsdpi.exe"
     Delete "$INSTDIR\dsdpi-update.exe"
     Delete "$INSTDIR\engine\goodbyedpi.exe"
