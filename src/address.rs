@@ -288,7 +288,7 @@ impl Render for Address {
             .aria_label("HTTPS site adresi")
             .aria_value(self.text.clone())
             .track_focus(&self.focus)
-            .h(px(32.))
+            .h(px(38.))
             .min_w_0()
             .w_full()
             .px(px(9.))
@@ -336,7 +336,7 @@ impl Render for Address {
                         } else {
                             px(0.)
                         };
-                        let origin = point(bounds.left() - offset, bounds.top() + px(6.));
+                        let origin = point(bounds.left() - offset, bounds.center().y - px(8.5));
                         if focused && !selection.is_empty() {
                             let start = line.x_for_index(selection.start);
                             let end = line.x_for_index(selection.end);

@@ -354,51 +354,37 @@ impl Dashboard {
     }
 
     fn window_controls(&self) -> impl IntoElement {
-        div().flex().h(px(34.)).flex_shrink_0().children(
+        div().flex().gap(px(4.)).flex_shrink_0().children(
             [
                 (
                     "minimize-window",
                     "Simge durumuna küçült",
-                    "−",
                     WindowControlArea::Min,
                 ),
-                (
-                    "close-window",
-                    "Tepsiye küçült",
-                    "×",
-                    WindowControlArea::Close,
-                ),
+                ("close-window", "Tepsiye küçült", WindowControlArea::Close),
             ]
             .into_iter()
             .zip(&self.caption_focus)
-            .map(|((id, label, glyph, control), focus)| {
+            .map(|((id, label, control), focus)| {
+                let close = id == "close-window";
                 div()
                     .id(id)
                     .role(Role::Button)
                     .aria_label(label)
                     .track_focus(focus)
                     .window_control_area(control)
-                    .w(px(36.))
+                    .size(px(36.))
                     .rounded_full()
-                    .h_full()
                     .flex()
                     .items_center()
                     .justify_center()
                     .border_1()
                     .border_color(rgba(0x00000000))
-                    .text_size(px(17.))
-                    .text_color(rgb(MUTED_HEX))
-                    .hover(move |style| {
-                        style.bg(rgb(if id == "close-window" {
-                            0x4e242b
-                        } else {
-                            0x292b30
-                        }))
-                    })
+                    .hover(move |style| style.bg(rgb(if close { 0x4e242b } else { 0x292b30 })))
                     .focus_visible(|style| style.border_color(rgb(FOCUS)))
                     .on_key_down(move |event, window, cx| {
                         if is_activate_key(event) {
-                            if id == "close-window" {
+                            if close {
                                 crate::window::request_window_close();
                             } else {
                                 window.minimize_window();
@@ -406,7 +392,29 @@ impl Dashboard {
                             cx.stop_propagation();
                         }
                     })
-                    .child(glyph)
+                    .child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, _| {
+                                let center = bounds.center();
+                                let at = |x, y| point(center.x + px(x), center.y + px(y));
+                                let mut icon = PathBuilder::stroke(px(1.4));
+                                if close {
+                                    icon.move_to(at(-4.5, -4.5));
+                                    icon.line_to(at(4.5, 4.5));
+                                    icon.move_to(at(-4.5, 4.5));
+                                    icon.line_to(at(4.5, -4.5));
+                                } else {
+                                    icon.move_to(at(-5.5, 0.));
+                                    icon.line_to(at(5.5, 0.));
+                                }
+                                if let Ok(path) = icon.build() {
+                                    window.paint_path(path, rgb(TEXT_HEX));
+                                }
+                            },
+                        )
+                        .size(px(16.)),
+                    )
             }),
         )
     }
@@ -425,7 +433,7 @@ impl Dashboard {
         div()
             .flex()
             .flex_col()
-            .gap(px(4.))
+            .gap(px(6.))
             .child(
                 div()
                     .flex()
@@ -452,8 +460,8 @@ impl Dashboard {
                             .role(Role::Button)
                             .track_focus(&self.profile_test_focus)
                             .flex_shrink_0()
-                            .h(px(32.))
-                            .px(px(10.))
+                            .h(px(38.))
+                            .px(px(14.))
                             .flex()
                             .items_center()
                             .rounded_full()
@@ -463,6 +471,7 @@ impl Dashboard {
                             .text_color(rgb(ON_ACCENT))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(12.))
+                            .line_height(px(18.))
                             .aria_label(label)
                             .cursor_pointer()
                             .hover(|style| style.bg(rgb(0xeb9072)))
@@ -504,8 +513,10 @@ impl Dashboard {
                                 .border_1()
                                 .border_color(rgba(BORDER))
                                 .rounded_full()
-                                .px(px(7.))
-                                .text_size(px(11.))
+                                .px(px(10.))
+                                .py(px(4.))
+                                .line_height(px(16.))
+                                .text_size(px(12.))
                                 .text_color(rgb(ACCENT))
                                 .focus_visible(|style| style.border_color(rgb(FOCUS)))
                                 .on_click(
@@ -594,13 +605,15 @@ impl Dashboard {
                         .rounded_full()
                         .border_1()
                         .border_color(rgba(BORDER))
-                        .px(px(12.))
-                        .py(px(6.))
+                        .px(px(14.))
+                        .h(px(36.))
+                        .flex()
+                        .items_center()
                         .bg(rgb(ACCENT))
                         .text_color(rgb(ON_ACCENT))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .line_height(px(18.))
                         .cursor_pointer()
                         .hover(|style| style.bg(rgb(0xeb9072)))
                         .focus_visible(|style| style.border_color(rgb(FOCUS)))
@@ -627,7 +640,7 @@ impl Dashboard {
     }
 
     fn render_profiles(&self, selected: Profile, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut row = div().flex().gap(px(5.)).w_full();
+        let mut row = div().flex().gap(px(7.)).w_full();
         for (index, level) in Level::ALL.into_iter().enumerate() {
             let profile = Profile::new(selected.motor, level);
             let is_selected = profile == selected;
@@ -644,8 +657,9 @@ impl Dashboard {
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(2.))
-                    .h(px(39.))
+                    .gap(px(3.))
+                    .h(px(56.))
+                    .flex_shrink_0()
                     .rounded(px(12.))
                     .border_1()
                     .border_color(if is_selected {
@@ -671,14 +685,16 @@ impl Dashboard {
                     }))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(px(14.))
+                            .line_height(px(18.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(if is_selected { TEXT_HEX } else { MUTED_HEX }))
                             .child(level.name()),
                     )
                     .child(
                         div()
-                            .text_size(px(10.))
+                            .text_size(px(11.))
+                            .line_height(px(15.))
                             .text_color(rgb(MUTED_HEX))
                             .child(profile.detail()),
                     ),
@@ -690,7 +706,7 @@ impl Dashboard {
             .aria_label("Bağlantı profili")
             .flex()
             .flex_col()
-            .gap(px(5.))
+            .gap(px(7.))
             .w_full()
             .child(
                 div()
@@ -730,9 +746,11 @@ impl Dashboard {
         motor: Motor,
         snapshot: &Snapshot,
         highlight: f32,
+        slide: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let selected = snapshot.selected.motor == motor;
+        let on_accent = (slide >= 0.5) == (motor == Motor::Zapret);
         let running = snapshot
             .active
             .is_some_and(|profile| profile.motor == motor);
@@ -752,7 +770,7 @@ impl Dashboard {
             .track_focus(focus)
             .relative()
             .flex_1()
-            .h(px(40.))
+            .h(px(42.))
             .rounded_full()
             .border_1()
             .border_color(rgba(0x00000000))
@@ -766,8 +784,9 @@ impl Dashboard {
             .gap(px(8.))
             .cursor_pointer()
             .text_size(px(15.))
+            .line_height(px(20.))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(if selected { ON_ACCENT } else { MUTED_HEX }))
+            .text_color(rgb(if on_accent { ON_ACCENT } else { MUTED_HEX }))
             .active(|style| style.bg(rgba(0x00000024)))
             .focus_visible(|style| style.border_color(rgb(FOCUS)))
             .on_hover(cx.listener(move |this, hovered, _, cx| {
@@ -783,7 +802,11 @@ impl Dashboard {
             }))
             .child(motor.name())
             .when(running, |style| {
-                style.child(div().size(px(7.)).rounded_full().bg(rgb(ACCENT)))
+                style.child(div().size(px(7.)).rounded_full().bg(rgb(if on_accent {
+                    ON_ACCENT
+                } else {
+                    ACCENT
+                })))
             })
     }
 }
@@ -995,18 +1018,19 @@ impl Render for Dashboard {
                                         Motor::GoodbyeDpi,
                                         &snapshot,
                                         tabs[0],
+                                        tab,
                                         cx,
                                     ))
-                                    .child(self.engine_tab(Motor::Zapret, &snapshot, tabs[1], cx)),
+                                    .child(self.engine_tab(Motor::Zapret, &snapshot, tabs[1], tab, cx)),
                             ),
                     )
                     .child(
                         panel()
                             .w_full()
-                            .p(px(13.))
+                            .p(px(15.))
                             .flex()
                             .flex_col()
-                            .gap(px(9.))
+                            .gap(px(12.))
                             .child(
                                 div()
                                     .flex()
@@ -1056,7 +1080,7 @@ impl Render for Dashboard {
                         panel()
                             .w_full()
                             .px(px(17.))
-                            .py(px(9.))
+                            .py(px(11.))
                             .flex()
                             .items_center()
                             .gap(px(12.))
@@ -1150,7 +1174,7 @@ impl Render for Dashboard {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .h(px(37.))
+                            .h(px(42.))
                             .px(px(15.))
                             .rounded(px(12.))
                             .border_1()
@@ -1179,7 +1203,7 @@ impl Render for Dashboard {
                             .aria_label(snapshot.action_label)
                             .track_focus(&self.primary_focus)
                             .w_full()
-                            .h(px(43.))
+                            .h(px(46.))
                             .rounded_full()
                             .border_1()
                             .border_color(rgba(0xffffff30))
@@ -1190,6 +1214,7 @@ impl Render for Dashboard {
                             .cursor_pointer()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_size(px(15.))
+                            .line_height(px(20.))
                             .text_color(rgb(ON_ACCENT))
                             .active(|style| style.bg(rgb(0xc86b4e)))
                             .focus_visible(|style| {
