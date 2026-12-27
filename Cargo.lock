@@ -469,23 +469,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dsdpi"
-version = "0.4.2"
-dependencies = [
- "gpui",
- "gpui_platform_windows",
- "image",
- "raw-window-handle",
- "reqwest",
- "serde",
- "serde_json",
- "sha2",
- "smallvec",
- "windows-registry",
- "windows-sys",
-]
-
-[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3440,6 +3423,23 @@ dependencies = [
  "quote",
  "syn 3.0.10",
  "synstructure",
+]
+
+[[package]]
+name = "zdpi"
+version = "0.4.3"
+dependencies = [
+ "gpui",
+ "gpui_platform_windows",
+ "image",
+ "raw-window-handle",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "smallvec",
+ "windows-registry",
+ "windows-sys",
 ]
 
 [[package]]

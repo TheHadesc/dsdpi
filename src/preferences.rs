@@ -3,7 +3,7 @@ use windows_registry::CURRENT_USER;
 
 use crate::engine::Profile;
 
-const KEY: &str = r"Software\DSDPI";
+const KEY: &str = r"Software\ZDPI";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Lists {

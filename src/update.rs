@@ -9,9 +9,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 const REPO_OWNER: &str = "TheHadesc";
-const REPO_NAME: &str = "dsdpi";
-const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/TheHadesc/dsdpi/releases/latest";
-const USER_AGENT: &str = concat!("dsdpi/", env!("CARGO_PKG_VERSION"));
+const REPO_NAME: &str = "zdpi";
+const LATEST_RELEASE_URL: &str = "https://api.github.com/repos/TheHadesc/zdpi/releases/latest";
+const USER_AGENT: &str = concat!("zdpi/", env!("CARGO_PKG_VERSION"));
 const GITHUB_API_VERSION: &str = "2022-11-28";
 
 const ALLOWED_HOSTS: &[&str] = &[
@@ -323,7 +323,7 @@ fn expected_tag_url(tag: &str) -> String {
 }
 
 fn expected_asset_name(version: &str) -> String {
-    format!("dsdpi-{version}-windows-x64-setup.exe")
+    format!("zdpi-{version}-windows-x64-setup.exe")
 }
 
 fn expected_download_url(tag: &str, asset_name: &str) -> String {
@@ -445,10 +445,10 @@ mod tests {
     }
 
     fn release_fixture(tag: &str, version: &str) -> Value {
-        let asset_name = format!("dsdpi-{version}-windows-x64-setup.exe");
+        let asset_name = format!("zdpi-{version}-windows-x64-setup.exe");
         serde_json::json!({
             "tag_name": tag,
-            "html_url": format!("https://github.com/TheHadesc/dsdpi/releases/tag/{tag}"),
+            "html_url": format!("https://github.com/TheHadesc/zdpi/releases/tag/{tag}"),
             "draft": false,
             "prerelease": false,
             "assets": [
@@ -457,7 +457,7 @@ mod tests {
                     "size": 128,
                     "digest": format!("sha256:{SAMPLE_DIGEST_HEX}"),
                     "browser_download_url": format!(
-                        "https://github.com/TheHadesc/dsdpi/releases/download/{tag}/SHA256SUMS.txt"
+                        "https://github.com/TheHadesc/zdpi/releases/download/{tag}/SHA256SUMS.txt"
                     )
                 },
                 {
@@ -466,7 +466,7 @@ mod tests {
                     "size": 4096,
                     "digest": format!("sha256:{SAMPLE_DIGEST_HEX}"),
                     "browser_download_url": format!(
-                        "https://github.com/TheHadesc/dsdpi/releases/download/{tag}/dsdpi-{version}-windows-x64-setup.exe"
+                        "https://github.com/TheHadesc/zdpi/releases/download/{tag}/zdpi-{version}-windows-x64-setup.exe"
                     )
                 }
             ]
@@ -488,7 +488,7 @@ mod tests {
         assert_eq!(release.size, 4096);
         assert_eq!(
             release.download_url,
-            "https://github.com/TheHadesc/dsdpi/releases/download/v0.3.2/dsdpi-0.3.2-windows-x64-setup.exe"
+            "https://github.com/TheHadesc/zdpi/releases/download/v0.3.2/zdpi-0.3.2-windows-x64-setup.exe"
         );
         assert_eq!(
             release.sha256,
@@ -546,7 +546,7 @@ mod tests {
             let mut fixture = release_fixture("v0.3.2", "0.3.2");
             fixture["tag_name"] = Value::String(bad_tag.to_string());
             fixture["html_url"] = Value::String(format!(
-                "https://github.com/TheHadesc/dsdpi/releases/tag/{bad_tag}"
+                "https://github.com/TheHadesc/zdpi/releases/tag/{bad_tag}"
             ));
             assert!(
                 parse_fixture(&fixture, "0.3.1").is_err(),
@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn rejects_missing_wrong_duplicate_or_out_of_bounds_asset() {
         let mut wrong_name = release_fixture("v0.3.2", "0.3.2");
-        wrong_name["assets"][1]["name"] = Value::String("dsdpi-0.3.2-windows-x86-setup.exe".into());
+        wrong_name["assets"][1]["name"] = Value::String("zdpi-0.3.2-windows-x86-setup.exe".into());
         assert!(parse_fixture(&wrong_name, "0.3.1").is_err());
 
         let mut duplicate = release_fixture("v0.3.2", "0.3.2");
@@ -607,26 +607,26 @@ mod tests {
     fn rejects_invalid_github_urls() {
         let mut wrong_repo_html = release_fixture("v0.3.2", "0.3.2");
         wrong_repo_html["html_url"] =
-            Value::String("https://github.com/OtherOwner/dsdpi/releases/tag/v0.3.2".into());
+            Value::String("https://github.com/OtherOwner/zdpi/releases/tag/v0.3.2".into());
         assert!(parse_fixture(&wrong_repo_html, "0.3.1").is_err());
 
         let mut wrong_tag_download = release_fixture("v0.3.2", "0.3.2");
         wrong_tag_download["assets"][1]["browser_download_url"] = Value::String(
-            "https://github.com/TheHadesc/dsdpi/releases/download/v0.3.1/dsdpi-0.3.2-windows-x64-setup.exe"
+            "https://github.com/TheHadesc/zdpi/releases/download/v0.3.1/zdpi-0.3.2-windows-x64-setup.exe"
                 .into(),
         );
         assert!(parse_fixture(&wrong_tag_download, "0.3.1").is_err());
 
         let mut http_download = release_fixture("v0.3.2", "0.3.2");
         http_download["assets"][1]["browser_download_url"] = Value::String(
-            "http://github.com/TheHadesc/dsdpi/releases/download/v0.3.2/dsdpi-0.3.2-windows-x64-setup.exe"
+            "http://github.com/TheHadesc/zdpi/releases/download/v0.3.2/zdpi-0.3.2-windows-x64-setup.exe"
                 .into(),
         );
         assert!(parse_fixture(&http_download, "0.3.1").is_err());
 
         let mut query_download = release_fixture("v0.3.2", "0.3.2");
         query_download["assets"][1]["browser_download_url"] = Value::String(
-            "https://github.com/TheHadesc/dsdpi/releases/download/v0.3.2/dsdpi-0.3.2-windows-x64-setup.exe?raw=1"
+            "https://github.com/TheHadesc/zdpi/releases/download/v0.3.2/zdpi-0.3.2-windows-x64-setup.exe?raw=1"
                 .into(),
         );
         assert!(parse_fixture(&query_download, "0.3.1").is_err());
@@ -635,8 +635,8 @@ mod tests {
     #[test]
     fn validates_allowed_hosts_and_https_only() {
         for allowed in [
-            "https://api.github.com/repos/TheHadesc/dsdpi/releases/latest",
-            "https://github.com/TheHadesc/dsdpi/releases/download/v0.3.2/dsdpi-0.3.2-windows-x64-setup.exe",
+            "https://api.github.com/repos/TheHadesc/zdpi/releases/latest",
+            "https://github.com/TheHadesc/zdpi/releases/download/v0.3.2/zdpi-0.3.2-windows-x64-setup.exe",
             "https://release-assets.githubusercontent.com/github-production-release-asset/file",
             "https://objects.githubusercontent.com/github-production-release-asset/file",
         ] {
@@ -648,11 +648,11 @@ mod tests {
         }
 
         for rejected in [
-            "http://github.com/TheHadesc/dsdpi",
-            "https://evil.example/dsdpi.exe",
-            "https://github.com.evil.example/dsdpi.exe",
-            "https://github.com:8443/TheHadesc/dsdpi",
-            "https://user@github.com/TheHadesc/dsdpi",
+            "http://github.com/TheHadesc/zdpi",
+            "https://evil.example/zdpi.exe",
+            "https://github.com.evil.example/zdpi.exe",
+            "https://github.com:8443/TheHadesc/zdpi",
+            "https://user@github.com/TheHadesc/zdpi",
         ] {
             let url = Url::parse(rejected).unwrap();
             assert!(
@@ -664,7 +664,7 @@ mod tests {
 
     #[test]
     fn verifies_download_bytes_and_bounded_reads() {
-        let payload = b"dsdpi-installer-fixture-bytes";
+        let payload = b"zdpi-installer-fixture-bytes";
         let expected_sha256 =
             parse_sha256_digest(&format!("sha256:{}", sha256_hex(payload))).expect("valid digest");
         let expected_size = payload.len() as u64;

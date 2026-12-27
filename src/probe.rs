@@ -8,7 +8,7 @@ use reqwest::{StatusCode, Url};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(6);
-const USER_AGENT: &str = concat!("dsdpi/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("zdpi/", env!("CARGO_PKG_VERSION"));
 
 pub fn target(input: &str) -> Result<Url, String> {
     let raw = input.trim();

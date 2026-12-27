@@ -6,7 +6,9 @@ ZDPİ, Windows 10 ve 11 x64 için Rust ile yazılmış bir GoodbyeDPI ve Zapret 
 
 ## Kurulum ve kullanım
 
-1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.4.2-windows-x64-setup.exe` dosyasını indirip çalıştırın.
+**v0.4.2 veya daha eski sürümlerden geçiş** için tepsi menüsünden çıkın, eski sürümü Windows ayarlarından kaldırın ve yeni kurulumu elle çalıştırın. Oturum açılışında başlatmayı kullanıyorsanız yeniden etkinleştirin. v0.4.3 ve sonrası güncellemeleri yeni depodan alır.
+
+1. [Sürümler](https://github.com/TheHadesc/zdpi/releases) sayfasından `zdpi-0.4.3-windows-x64-setup.exe` dosyasını indirip çalıştırın.
 2. Başlat menüsünden **ZDPİ**’yi açın ve WinDivert sürücüsünü yüklemek için gereken Windows yönetici onayını verin.
 3. **GoodbyeDPI** veya **Zapret 2** sekmesini ve bağlantı profilini seçip **Bağlantıyı başlat** düğmesine tıklayın. Her internet sağlayıcısında etkinlik değişebilir.
 4. Küçültme ve kapatma düğmeleri uygulamayı sistem tepsisine alır ve bağlantıyı etkin bırakır. Tepsi simgesinden pencereyi tekrar açabilirsiniz. Tepsi menüsündeki **Çıkış** bağlantıyı durdurur ve uygulamayı kapatır.
@@ -71,7 +73,7 @@ rustup target add x86_64-pc-windows-gnullvm
 ./installer/build.sh
 ```
 
-Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/dsdpi-0.4.2-windows-x64-setup.exe` paketine ekler. Linux betiğinde `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
+Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/zdpi-0.4.3-windows-x64-setup.exe` paketine ekler. Linux betiğinde `ZDPI_LINKER`, `ZDPI_WINDRES` ve `ZDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
 
 Windows üzerinde `cargo test --locked` komutu, ağ trafiğine müdahale etmeden örnek alt işlemlerle motor sahipliği ve kapanışını test eder. Gerçek bağlantı testlerinde başlatma, durdurma, küçültüp tepsiden yeniden açma, pencereyi kapatma, oturum açılışında başlatma ve kaldırma akışlarını kontrol edin. Kurulum ve uygulama bu sürümde imzasızdır.
 

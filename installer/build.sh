@@ -3,9 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 target=x86_64-pc-windows-gnullvm
-linker=${DSDPI_LINKER:-x86_64-w64-mingw32-clang}
-windres=${DSDPI_WINDRES:-x86_64-w64-mingw32-windres}
-makensis=${DSDPI_MAKENSIS:-makensis}
+linker=${ZDPI_LINKER:-x86_64-w64-mingw32-clang}
+windres=${ZDPI_WINDRES:-x86_64-w64-mingw32-windres}
+makensis=${ZDPI_MAKENSIS:-makensis}
 mkdir -p .build dist
 
 if [[ -z "${GPUI_SHADERS_DIR:-}" || ! -f "$GPUI_SHADERS_DIR/quad_vs.cso" ]]; then
@@ -35,11 +35,11 @@ unzip -oq .build/zapret2-v1.0.9.zip 'zapret2-v1.0.9/binaries/windows-x86_64/*' '
 
 (
     cd installer
-    "$windres" --codepage=65001 -i dsdpi.rc -O coff -o ../.build/dsdpi-resource.o
+    "$windres" --codepage=65001 -i zdpi.rc -O coff -o ../.build/zdpi-resource.o
 )
-resource_hash=$(sha256sum .build/dsdpi-resource.o)
-resource=".build/dsdpi-resource-${resource_hash%% *}.o"
-mv .build/dsdpi-resource.o "$resource"
+resource_hash=$(sha256sum .build/zdpi-resource.o)
+resource=".build/zdpi-resource-${resource_hash%% *}.o"
+mv .build/zdpi-resource.o "$resource"
 CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER="$linker" \
     cargo rustc --locked --release --target "$target" -- -C "link-arg=$PWD/$resource"
 cargo metadata --locked --format-version 1 --filter-platform "$target" > .build/rust-metadata.json

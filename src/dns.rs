@@ -32,7 +32,7 @@ impl Dns {
                 "-Command",
                 include_str!("dns.ps1"),
             ])
-            .env("DSDPI_DNS_ACTION", action)
+            .env("ZDPI_DNS_ACTION", action)
             .spawn()
         {
             Ok(child) => self.worker = Some(child),

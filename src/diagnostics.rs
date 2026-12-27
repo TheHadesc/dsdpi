@@ -36,7 +36,7 @@ const MIN_SECONDARY_QUERY_TIMEOUT: Duration = Duration::from_millis(250);
 
 const MAX_DOH_RESPONSE_BYTES: u64 = 64 * 1024;
 const MAX_ANSWER_RECORDS: usize = 128;
-const USER_AGENT: &str = concat!("dsdpi/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("zdpi/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RecordType {
@@ -212,7 +212,7 @@ fn spawn_system_dns(domain: String) -> mpsc::Receiver<SystemDnsOutcome> {
     let (tx, rx) = mpsc::channel();
     // A failed spawn drops the sender, which the receiver reports as Failed.
     let _ = thread::Builder::new()
-        .name("dsdpi-sys-dns".to_owned())
+        .name("zdpi-sys-dns".to_owned())
         .spawn(move || {
             let outcome = match (domain.as_str(), 443u16).to_socket_addrs() {
                 Ok(addrs) => {

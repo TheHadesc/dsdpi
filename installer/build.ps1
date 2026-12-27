@@ -1,6 +1,7 @@
 param(
     [string]$ResourceCompiler,
-    [string]$MakeNSIS
+    [string]$MakeNSIS,
+    [ValidatePattern('^[a-z0-9_-]+$')][string]$PreviousId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,17 +49,17 @@ try {
         $MakeNSIS = Join-Path ${env:ProgramFiles(x86)} 'NSIS/makensis.exe'
     }
 
-    $resource = Join-Path $root '.build/dsdpi-resource.res'
+    $resource = Join-Path $root '.build/zdpi-resource.res'
     Push-Location $PSScriptRoot
     try {
-        & $ResourceCompiler /nologo /c65001 /fo $resource dsdpi.rc
+        & $ResourceCompiler /nologo /c65001 /fo $resource zdpi.rc
         if ($LASTEXITCODE -ne 0) { throw 'Resource compilation failed.' }
     } finally {
         Pop-Location
     }
 
     $resourceHash = (Get-FileHash $resource).Hash
-    $hashedResource = Join-Path $root ".build/dsdpi-resource-$resourceHash.res"
+    $hashedResource = Join-Path $root ".build/zdpi-resource-$resourceHash.res"
     Move-Item -LiteralPath $resource -Destination $hashedResource -Force
     & $cargo rustc --locked --release --target x86_64-pc-windows-msvc -- -C "link-arg=$hashedResource" -C 'link-arg=/MANIFEST:NO'
     if ($LASTEXITCODE -ne 0) { throw 'Rust compilation failed.' }
@@ -69,11 +70,13 @@ try {
     python installer/rust-notices.py .build/rust-metadata.json .build/RUST-DEPENDENCIES.txt
     if ($LASTEXITCODE -ne 0) { throw 'Dependency license notices failed.' }
 
-    $appExe = Join-Path $root 'target/x86_64-pc-windows-msvc/release/dsdpi.exe'
+    $appExe = Join-Path $root 'target/x86_64-pc-windows-msvc/release/zdpi.exe'
     if (-not (Test-Path -LiteralPath $appExe)) { throw "Compiled application is missing: $appExe" }
     Push-Location $PSScriptRoot
     try {
-        & $MakeNSIS /V2 /INPUTCHARSET UTF8 "/DAPP_EXE=$appExe" setup.nsi
+        $options = @()
+        if ($PreviousId) { $options += "/DPreviousId=$PreviousId" }
+        & $MakeNSIS /V2 /INPUTCHARSET UTF8 "/DAPP_EXE=$appExe" @options setup.nsi
         if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
     } finally {
         Pop-Location

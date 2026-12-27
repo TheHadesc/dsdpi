@@ -19,7 +19,7 @@ use windows_sys::Win32::{
 
 const REPARSE_POINT: u32 = 0x400;
 const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-const SETUP_FILENAME: &str = "dsdpi-update.exe";
+const SETUP_FILENAME: &str = "zdpi-update.exe";
 
 fn open_and_verify_staged(
     path: &Path,
@@ -75,13 +75,13 @@ fn install_dir() -> io::Result<PathBuf> {
         CoTaskMemFree(path.cast());
         PathBuf::from(value)
     };
-    let root = program_files.join("dsdpi");
+    let root = program_files.join("zdpi");
     let metadata = fs::symlink_metadata(&root)?;
     if !metadata.is_dir() || metadata.file_attributes() & REPARSE_POINT != 0 {
         return Err(io::Error::other("Kurulum klasörü güvenli değil."));
     }
     let current = env::current_exe()?.canonicalize()?;
-    if current != root.canonicalize()?.join("dsdpi.exe") {
+    if current != root.canonicalize()?.join("zdpi.exe") {
         return Err(io::Error::other(
             "Otomatik güncelleme yalnızca kurulu ZDPİ için kullanılabilir.",
         ));
@@ -151,10 +151,7 @@ mod tests {
     use super::*;
 
     fn temp_test_path(name: &str) -> PathBuf {
-        env::temp_dir().join(format!(
-            "dsdpi-install-update-{}-{name}",
-            std::process::id()
-        ))
+        env::temp_dir().join(format!("zdpi-install-update-{}-{name}", std::process::id()))
     }
 
     #[test]
@@ -165,7 +162,7 @@ mod tests {
     #[test]
     fn verifies_staged_file_and_locks_against_writes() {
         let path = temp_test_path("verify.bin");
-        let payload = b"dsdpi-staged-installer-bytes";
+        let payload = b"zdpi-staged-installer-bytes";
         let digest: [u8; 32] = Sha256::digest(payload).into();
         fs::write(&path, payload).unwrap();
 

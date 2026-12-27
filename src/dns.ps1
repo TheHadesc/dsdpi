@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$backup = 'HKLM:\SOFTWARE\DSDPI\DnsSession'
+$backup = 'HKLM:\SOFTWARE\ZDPI\DnsSession'
 $template = 'https://cloudflare-dns.com/dns-query'
 
 # DNS_INTERFACE_SETTINGS3 and DNS_SERVER_PROPERTY from the Windows SDK (netioapi.h).
@@ -279,11 +279,11 @@ $code = 0
 $lock = $null
 $owned = $false
 try {
-    $action = $env:DSDPI_DNS_ACTION
+    $action = $env:ZDPI_DNS_ACTION
     if ($action -notin 'status', 'enable', 'disable') { exit 2 }
     $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     if (!$admin -and $action -ne 'status') { exit 4 }
-    $lock = [Threading.Mutex]::new($false, 'Global\DSDPI.DnsSession')
+    $lock = [Threading.Mutex]::new($false, 'Global\ZDPI.DnsSession')
     try { $owned = $lock.WaitOne(15000) } catch [Threading.AbandonedMutexException] { $owned = $true }
     if (!$owned) { exit 2 }
     $saved = $null

@@ -978,7 +978,7 @@ impl Render for Dashboard {
             .child(
                 div()
                     .w_full()
-                    .h(px(10.))
+                    .h(px(18.))
                     .flex_shrink_0()
                     .window_control_area(WindowControlArea::Drag),
             )
@@ -998,6 +998,7 @@ impl Render for Dashboard {
                             .flex()
                             .items_center()
                             .gap(px(12.))
+                            .mb(px(8.))
                             .flex_shrink_0()
                             .child(
                                 div()
@@ -1006,7 +1007,7 @@ impl Render for Dashboard {
                                     .window_control_area(WindowControlArea::Drag)
                                     .flex()
                                     .items_center()
-                                    .gap(px(9.))
+                                    .gap(px(12.))
                                     .child(
                                         div()
                                             .size(px(48.))

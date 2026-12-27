@@ -22,7 +22,7 @@ use windows_sys::Win32::{
     System::Threading::*,
 };
 
-const TASK_NAME: &str = "dsdpi";
+const TASK_NAME: &str = "zdpi";
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Motor {
@@ -462,13 +462,13 @@ pub fn set_startup(profile: Option<Profile>) -> io::Result<()> {
     if let Some(profile) = profile {
         let script = r#"
 $ErrorActionPreference = 'Stop'
-$path = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'dsdpi\dsdpi.exe'
-if ($env:DSDPI_TASK_PATH -ne $path) { throw 'Install dsdpi before enabling startup.' }
+$path = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'zdpi\zdpi.exe'
+if ($env:ZDPI_TASK_PATH -ne $path) { throw 'Install zdpi before enabling startup.' }
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$action = New-ScheduledTaskAction -Execute $path -Argument $env:DSDPI_TASK_ARGS -WorkingDirectory (Split-Path $path)
+$action = New-ScheduledTaskAction -Execute $path -Argument $env:ZDPI_TASK_ARGS -WorkingDirectory (Split-Path $path)
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
-Register-ScheduledTask -TaskName 'dsdpi' -User $user -RunLevel Highest -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+Register-ScheduledTask -TaskName 'zdpi' -User $user -RunLevel Highest -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
 "#;
         command = system_command(r"WindowsPowerShell\v1.0\powershell.exe");
         command
@@ -479,8 +479,8 @@ Register-ScheduledTask -TaskName 'dsdpi' -User $user -RunLevel Highest -Action $
                 "-Command",
                 script,
             ])
-            .env("DSDPI_TASK_PATH", env::current_exe()?)
-            .env("DSDPI_TASK_ARGS", profile.startup_args());
+            .env("ZDPI_TASK_PATH", env::current_exe()?)
+            .env("ZDPI_TASK_ARGS", profile.startup_args());
     } else {
         command = system_command("schtasks.exe");
         command.args(["/Delete", "/F", "/TN", TASK_NAME]);
@@ -570,7 +570,7 @@ mod tests {
     fn refuses_to_launch_a_missing_binary() {
         let binary = env::current_exe()
             .unwrap()
-            .with_file_name("dsdpi-engine-does-not-exist.exe");
+            .with_file_name("zdpi-engine-does-not-exist.exe");
         assert!(Engine::start_command(&binary, &[], Profile::default()).is_err());
     }
 
@@ -755,7 +755,7 @@ mod tests {
             Profile::new(Motor::GoodbyeDpi, Level::Full)
         );
         assert_eq!(
-            Profile::from_args(["dsdpi.exe", "--startup", "--unknown=1"]),
+            Profile::from_args(["zdpi.exe", "--startup", "--unknown=1"]),
             Profile::new(Motor::GoodbyeDpi, Level::Full)
         );
         assert_eq!(

@@ -46,8 +46,8 @@ use crate::{
 use windows_sys::Win32::UI::WindowsAndMessaging::MF_GRAYED;
 
 const TITLE: &str = "ZDPİ";
-const CLASS: &str = "dsdpi.MainWindow";
-const MUTEX: &str = "Global\\dsdpi.Application";
+const CLASS: &str = "zdpi.MainWindow";
+const MUTEX: &str = "Global\\zdpi.Application";
 const TRAY_EVENT: u32 = WM_APP + 1;
 const SHOW_WINDOW: u32 = WM_APP + 2;
 const HIDE_WINDOW: u32 = WM_APP + 3;
@@ -56,7 +56,7 @@ const EXIT: usize = 103;
 const OPEN: usize = 104;
 const TRAY_TOGGLE: usize = 107;
 const WIDTH: f32 = 540.0;
-const HEIGHT: f32 = 690.0;
+const HEIGHT: f32 = 706.0;
 const POLL_INTERVAL: Duration = Duration::from_millis(300);
 
 struct SingleInstanceMutex(HANDLE);
