@@ -12,6 +12,7 @@ pub struct Controller {
     pub error: Option<String>,
     pub stop_failed: bool,
     pub testing: bool,
+    pub dns: crate::dns::Dns,
 }
 
 #[cfg(test)]
@@ -31,6 +32,7 @@ mod tests {
             error: None,
             stop_failed: false,
             testing: false,
+            dns: Default::default(),
         };
         assert_eq!(controller.connection_label(), "Bağlantıyı durdur");
         controller.select_level(Level::Balanced);
@@ -61,7 +63,9 @@ impl Controller {
             error: None,
             stop_failed: false,
             testing: false,
+            dns: Default::default(),
         };
+        controller.dns.recover();
         if let Some(startup) = controller.startup {
             controller.set_level(startup.motor, startup.level);
         }
@@ -137,6 +141,7 @@ impl Controller {
         match Engine::start(profile) {
             Ok(engine) => {
                 self.engine = Some(engine);
+                self.dns.start();
                 self.started = Some(Instant::now());
             }
             Err(error) => {
@@ -181,13 +186,24 @@ impl Controller {
             return false;
         }
         self.engine = None;
+        if !self.testing {
+            self.dns.stop_auto();
+        }
         self.started = None;
         self.error = None;
         self.stop_failed = false;
         true
     }
 
+    pub fn shutdown(&mut self) -> bool {
+        let stopped = self.stop();
+        stopped && self.dns.shutdown()
+    }
+
     pub fn poll(&mut self) -> bool {
+        if self.dns.poll() {
+            return true;
+        }
         if self.stop_failed {
             return false;
         }

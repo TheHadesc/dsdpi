@@ -4,7 +4,7 @@ DSDPİ, Windows 10 ve 11 x64 için Rust ile yazılmış bir GoodbyeDPI ve Zapret
 
 ## Kurulum ve kullanım
 
-1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.3.9-windows-x64-setup.exe` dosyasını indirip çalıştırın.
+1. [Sürümler](https://github.com/TheHadesc/dsdpi/releases) sayfasından `dsdpi-0.3.10-windows-x64-setup.exe` dosyasını indirip çalıştırın.
 2. Başlat menüsünden **DSDPİ**’yi açın ve WinDivert sürücüsünü yüklemek için gereken Windows yönetici onayını verin.
 3. **GoodbyeDPI** veya **Zapret 2** sekmesini ve bağlantı profilini seçip **Bağlantıyı başlat** düğmesine tıklayın. Her internet sağlayıcısında etkinlik değişebilir.
 4. Küçültme ve kapatma düğmeleri uygulamayı sistem tepsisine alır ve bağlantıyı etkin bırakır. Tepsi simgesinden pencereyi tekrar açabilirsiniz. Tepsi menüsündeki **Çıkış** bağlantıyı durdurur ve uygulamayı kapatır.
@@ -25,7 +25,13 @@ HTTPS adresini profil seçeneklerinin altındaki alana girin ve **Uygun profili 
 
 ## Windows ayarları ve bağlantı
 
-DSDPİ, Windows DNS sunucusu, proxy, güvenlik duvarı ve hosts dosyası ayarlarını değiştirmez. Motorlar kendi klasörlerindeki dosyaları kullanır. GoodbyeDPI profillerinde DNS yönlendirme seçenekleri bulunmaz. Zapret 2’nin WinDivert filtreleri yerel ağ ve geri döngü trafiğini hariç tutar.
+**Windows DNS** satırı Cloudflare DoH’u elle açar veya kapatır. GoodbyeDPI ve Zapret 2 başlatıldığında (tepsi, oturum açılışı ve profil testi dahil) DoH otomatik olarak denenir. Otomatik oturum motorla birlikte kapanır. Önceden elle açtığınız oturum, kapatana veya DSDPİ’den çıkana kadar sürer. X ile tepsiye küçültmek oturumu sonlandırmaz.
+
+Windows’un yerleşik DoH desteği, yönetici izni ve tek bir fiziksel varsayılan ağ bağlantısı gerekir. DSDPİ önce Cloudflare’a HTTPS üzerinden ulaşmayı dener. Etkin bağdaştırıcının DNS ayarlarını ve Cloudflare şifreleme kurallarını yedekler. Sistem DNS’ini kullanan uygulamalar bu değişiklikten etkilenir. Özel DNS kullanan tarayıcılar kendi ayarlarını izleyebilir. DoH kurulamazsa motor çalışabilir ve DNS satırında uyarı görünür.
+
+Yardımcı işlem normal çıkışta veya uygulama bağlantısını kaybettiğinde yedeği geri yükler. Kesinti yüzünden yarım kalan geri yükleme bir sonraki açılışta yeniden denenir. Ağ bağdaştırıcısı kaldırılmışsa tekrar bağlayıp geri yüklemeyi yeniden deneyin.
+
+DSDPİ proxy, güvenlik duvarı ve hosts dosyası ayarlarını değiştirmez. Motorlar kendi klasörlerindeki dosyaları kullanır. GoodbyeDPI profillerinde DNS yönlendirme seçenekleri bulunmaz. Zapret 2’nin WinDivert filtreleri yerel ağ ve geri döngü trafiğini hariç tutar.
 
 WinDivert, motor çalışırken ağ paketlerini işler. Motor işlemleri sonlanınca DSDPİ'nin kullandığı paket filtreleri kapanır. Paylaşılan WinDivert sürücüsü Windows'ta yeniden başlatmaya kadar yüklü kalabilir. Uygulama başka WinDivert kullanıcılarının sürücüsünü, hizmetini veya ağ ayarlarını silmez. [WinDivert belgeleri](https://reqrypt.org/windivert-doc.html#uninstalling)
 
@@ -53,7 +59,7 @@ rustup target add x86_64-pc-windows-gnullvm
 ./installer/build.sh
 ```
 
-Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/dsdpi-0.3.9-windows-x64-setup.exe` paketine ekler. Linux betiğinde `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
+Derleme betikleri resmi GoodbyeDPI ve Zapret 2 arşivlerini indirir, sabit SHA-256 değerleriyle doğrular ve iki motoru, sürücüleri, Lua betiklerini ve lisansları `dist/dsdpi-0.3.10-windows-x64-setup.exe` paketine ekler. Linux betiğinde `DSDPI_LINKER`, `DSDPI_WINDRES` ve `DSDPI_MAKENSIS` ortam değişkenleriyle araç yolları ayarlanabilir.
 
 Windows üzerinde `cargo test --locked` komutu, ağ trafiğine müdahale etmeden örnek alt işlemlerle motor sahipliği ve kapanışını test eder. Gerçek bağlantı testlerinde başlatma, durdurma, küçültüp tepsiden yeniden açma, pencereyi kapatma, oturum açılışında başlatma ve kaldırma akışlarını kontrol edin. Kurulum ve uygulama bu sürümde imzasızdır.
 

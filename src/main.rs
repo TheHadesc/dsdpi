@@ -6,6 +6,8 @@ mod address;
 #[cfg(windows)]
 mod controller;
 #[cfg(windows)]
+mod dns;
+#[cfg(windows)]
 mod engine;
 #[cfg(windows)]
 mod install_update;

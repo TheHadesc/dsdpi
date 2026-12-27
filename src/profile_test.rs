@@ -66,6 +66,17 @@ async fn try_profiles(
         if !controller.borrow().profile_running(profile) {
             return Err("Test motoru başlatılamadı veya kapandı.".into());
         }
+        while controller.borrow().dns.pending() {
+            if interrupted(cancel) {
+                return Ok(Outcome::Cancelled);
+            }
+            cx.background_executor()
+                .timer(Duration::from_millis(150))
+                .await;
+        }
+        if controller.borrow().dns.failure.is_some() || controller.borrow().dns.restore_failed {
+            return Err("Cloudflare DoH kullanılamıyor. DNS ayarlarını kontrol edin.".into());
+        }
         let reachable = reachable_twice(cx, url, cancel).await?;
         if interrupted(cancel) {
             return Ok(Outcome::Cancelled);

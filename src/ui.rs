@@ -123,6 +123,7 @@ pub struct Dashboard {
     profile_focus: [FocusHandle; 3],
     primary_focus: FocusHandle,
     startup_focus: FocusHandle,
+    dns_focus: FocusHandle,
     caption_focus: [FocusHandle; 2],
     update_focus: FocusHandle,
     profile_test_focus: FocusHandle,
@@ -196,6 +197,7 @@ impl Dashboard {
             profile_focus,
             primary_focus,
             startup_focus,
+            dns_focus: cx.focus_handle().tab_index(14).tab_stop(true),
             caption_focus: [12, 13].map(|index| cx.focus_handle().tab_index(index).tab_stop(true)),
             update_focus,
             profile_test_focus,
@@ -255,7 +257,7 @@ impl Dashboard {
                     let result = task.await;
                     let _ = this.update(cx, |dashboard, cx| {
                         match result {
-                            Ok(prepared) if dashboard.controller.borrow_mut().stop() => {
+                            Ok(prepared) if dashboard.controller.borrow_mut().shutdown() => {
                                 if crate::window::queue_update(prepared) {
                                     cx.quit();
                                 }
@@ -303,7 +305,13 @@ impl Dashboard {
         self.profile_test_status = format!("{} · {} test ediliyor…", motor.name(), host);
         cx.spawn(async move |this, cx| {
             let result = profile_test::run(cx, controller.clone(), url, motor, cancel).await;
-            controller.borrow_mut().testing = false;
+            {
+                let mut ctrl = controller.borrow_mut();
+                ctrl.testing = false;
+                if ctrl.active().is_none() {
+                    ctrl.dns.stop_auto();
+                }
+            }
             let _ = this.update(cx, |dashboard, cx| {
                 dashboard.profile_test_cancel = None;
                 dashboard.profile_test_status = match result {
@@ -707,6 +715,14 @@ impl Dashboard {
         cx.notify();
     }
 
+    fn toggle_dns(&mut self, cx: &mut Context<Self>) {
+        let mut ctrl = self.controller.borrow_mut();
+        if crate::window::accepting_actions() && !ctrl.testing && !ctrl.dns.pending() {
+            ctrl.dns.toggle();
+            cx.notify();
+        }
+    }
+
     fn toggle_startup(&mut self, cx: &mut Context<Self>) {
         if !crate::window::accepting_actions() || self.controller.borrow().testing {
             return;
@@ -834,6 +850,7 @@ impl Render for Dashboard {
             ),
             None => "Seçili profil otomatik başlatılır.".to_owned(),
         };
+        let dns_label = self.controller.borrow().dns.label();
         let button_color = mix(rgb(ACCENT), rgb(0xeb9072), hover);
 
         div()
@@ -870,7 +887,7 @@ impl Render for Dashboard {
                     .px(px(22.))
                     .pt(px(13.))
                     .pb(px(12.))
-                    .gap(px(14.))
+                    .gap(px(8.))
                     .child(
                         div()
                             .flex()
@@ -1121,6 +1138,36 @@ impl Render for Dashboard {
                                             .bg(gradient(rgb(0xf4fbff), rgb(0xaebdcd))),
                                     ),
                             ),
+                    )
+                    .child(
+                        div()
+                            .id("cloudflare-dns")
+                            .track_focus(&self.dns_focus)
+                            .role(Role::Button)
+                            .aria_label(dns_label)
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .h(px(37.))
+                            .px(px(15.))
+                            .rounded(px(12.))
+                            .border_1()
+                            .border_color(rgba(BORDER))
+                            .bg(rgb(0x141517))
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .hover(|style| style.border_color(rgb(ACCENT)))
+                            .focus_visible(|style| style.border_color(rgb(FOCUS)))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_dns(cx)))
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                                if is_activate_key(event) {
+                                    this.toggle_dns(cx);
+                                    cx.stop_propagation();
+                                }
+                            }))
+                            .child("Windows DNS")
+                            .child(div().text_color(rgb(FOCUS)).child(dns_label)),
                     )
                     .child(self.render_update(cx))
                     .child(div().flex_1().min_h_0())

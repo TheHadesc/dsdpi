@@ -393,7 +393,7 @@ fn spawn_in_job(binary: &Path, args: &[&str], job: HANDLE) -> io::Result<OwnedHa
     }
 }
 
-fn system_command(binary: &str) -> Command {
+pub(crate) fn system_command(binary: &str) -> Command {
     let mut directory = [0u16; 260];
     let length = unsafe {
         windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW(
